@@ -1,0 +1,6 @@
+{
+  "name": "Channeliam Audience Intelligence",
+  "description": "Enterprise audience intelligence, cross-platform identity resolution, and business lead qualification platform for Channeliam.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
