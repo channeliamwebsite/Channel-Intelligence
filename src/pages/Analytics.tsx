@@ -19,6 +19,7 @@ import { Download } from 'lucide-react';
 import { Platform } from '../types';
 import { analyticsService } from '../services';
 import { useRepositoryVersion } from '../hooks/useDemoStore';
+import { actions, useActionRunner } from '../services/actions';
 import { useToast } from '../components/common/ToastProvider';
 import { exportToCsv } from '../utils/formatters';
 
@@ -27,6 +28,7 @@ const COLORS = ['#1E3A8A', '#2563EB', '#3B82F6', '#60A5FA', '#475569', '#94A3B8'
 export const Analytics: React.FC = () => {
   const version = useRepositoryVersion();
   const { notify } = useToast();
+  const { run: runExport } = useActionRunner();
 
   const [platform, setPlatform] = useState<Platform | 'All'>('All');
   const [dateRange, setDateRange] = useState<'All' | '7d' | '14d' | '30d'>('All');
@@ -36,7 +38,7 @@ export const Analytics: React.FC = () => {
     return analyticsService.getAnalytics({ platform, dateRange });
   }, [platform, dateRange, version]);
 
-  const handleExportReport = () => {
+  const handleExportReport = async () => {
     const rows = data.topContent.map((c) => ({
       sourceId: c.id,
       title: c.title,
@@ -46,6 +48,11 @@ export const Analytics: React.FC = () => {
       businessRelevant: c.relevantComments,
       highIntent: c.highIntent,
     }));
+    // Live mode: the export is recorded in the audit log before the file is produced.
+    const logged = await runExport('Export not recorded', () =>
+      actions.logExport('analytics', rows.length).then(() => true),
+    );
+    if (!logged) return;
     exportToCsv(
       'channeliam-analytics-report.csv',
       [

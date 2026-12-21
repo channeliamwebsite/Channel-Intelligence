@@ -13,11 +13,14 @@ import {
   X,
 } from 'lucide-react';
 import { contentSourceService } from '../services';
+import { actions, isLive, useActionRunner } from '../services/actions';
 import { useRepositoryVersion } from '../hooks/useDemoStore';
 import { ContentSource, ContentSourceType, Platform } from '../types';
 import { formatDateTime } from '../utils/formatters';
+import { toSafeExternalUrl, UNSAFE_URL_MESSAGE } from '../utils/url';
 import { EmptyState } from '../components/common/TablePrimitives';
 import { useToast } from '../components/common/ToastProvider';
+import { usePermissions } from '../auth/usePermissions';
 
 const PLATFORMS: Platform[] = ['YouTube', 'Instagram', 'Facebook', 'Meta Ads'];
 
@@ -59,6 +62,8 @@ export const Sources: React.FC = () => {
   const version = useRepositoryVersion();
   const navigate = useNavigate();
   const { notify } = useToast();
+  const { guard } = usePermissions();
+  const { run, pending } = useActionRunner();
 
   const [search, setSearch] = useState('');
   const [platformFilter, setPlatformFilter] = useState<Platform | 'All'>('All');
@@ -150,41 +155,68 @@ export const Sources: React.FC = () => {
     }));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
+    if (!guard('manageSources')) {
+      e.preventDefault();
+      return;
+    }
     e.preventDefault();
     if (!form.title.trim() || !form.url.trim() || !form.externalContentId.trim()) {
-      notify('Please complete content title, URL, and external content ID.', 'warning');
+      notify('Missing details', 'Please complete content title, URL, and external content ID.', 'warning');
+      return;
+    }
+    const safeUrl = toSafeExternalUrl(form.url);
+    if (!safeUrl) {
+      notify('Invalid content URL', UNSAFE_URL_MESSAGE, 'warning');
       return;
     }
 
     if (editingId) {
-      contentSourceService.updateSource(editingId, {
-        title: form.title.trim(),
-        url: form.url.trim(),
-        sourceType: form.sourceType,
-        externalContentId: form.externalContentId.trim(),
-        accountName: form.accountName.trim(),
-      });
-      notify(`Updated content source "${form.title.trim()}".`, 'success');
+      const ok = await run('Source not updated', () =>
+        actions
+          .updateContentSource(editingId, {
+            title: form.title.trim(),
+            url: safeUrl,
+            sourceType: form.sourceType,
+            externalContentId: form.externalContentId.trim(),
+            accountName: form.accountName.trim(),
+          })
+          .then(() => true),
+      );
+      if (!ok) return;
+      notify('Source updated', `Updated content source "${form.title.trim()}".`, 'success');
     } else {
-      contentSourceService.addSource({
-        platform: form.platform,
-        title: form.title.trim(),
-        url: form.url.trim(),
-        sourceType: form.sourceType,
-        externalContentId: form.externalContentId.trim(),
-        accountName: form.accountName.trim() || 'Channeliam Official',
-      });
-      notify(`Registered "${form.title.trim()}" as a Demo Seed source.`, 'success');
+      const ok = await run('Source not registered', () =>
+        actions
+          .addContentSource({
+            platform: form.platform,
+            title: form.title.trim(),
+            url: safeUrl,
+            sourceType: form.sourceType,
+            externalContentId: form.externalContentId.trim(),
+            accountName: form.accountName.trim() || 'Channeliam Official',
+          })
+          .then(() => true),
+      );
+      if (!ok) return;
+      notify(
+        'Source registered',
+        isLive
+          ? `Registered "${form.title.trim()}". Comments are collected once the platform integration is connected.`
+          : `Registered "${form.title.trim()}" as a Demo Seed source.`,
+        'success',
+      );
     }
     setModalOpen(false);
   };
 
-  const handleToggleStatus = (src: ContentSource) => {
-    const updated = contentSourceService.toggleSourceStatus(src.id);
-    if (!updated) return;
+  const handleToggleStatus = async (src: ContentSource) => {
+    if (!guard('manageSources')) return;
+    const nextStatus = await run('Source status not changed', () => actions.toggleSourceStatus(src));
+    if (!nextStatus) return;
     notify(
-      updated.collectionStatus === 'Disabled'
+      nextStatus === 'Disabled' ? 'Source disabled' : 'Source enabled',
+      nextStatus === 'Disabled'
         ? `Disabled source "${src.title}".`
         : `Enabled source "${src.title}".`,
       'info',
@@ -197,7 +229,7 @@ export const Sources: React.FC = () => {
         return (
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 whitespace-nowrap">
             <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-            Active (Demo)
+            {isLive ? 'Active' : 'Active (Demo)'}
           </span>
         );
       case 'Paused':
@@ -249,10 +281,20 @@ export const Sources: React.FC = () => {
       <div className="flex items-start gap-3 px-4 py-3 rounded-lg border border-slate-200 bg-white text-xs text-slate-600">
         <Info className="h-4 w-4 text-blue-600 shrink-0 mt-0.5" />
         <p className="leading-relaxed">
-          <strong className="font-semibold text-slate-900">Demonstration Dataset:</strong> Live
-          comment ingestion via YouTube Data API and Meta Graph API is scheduled for Phase 2 backend
-          integration. Sources added here are saved locally as Demo Seed records ready for backend
-          cutover.
+          {isLive ? (
+            <>
+              <strong className="font-semibold text-slate-900">Live workspace:</strong> Sources are
+              saved to the workspace database. Automatic comment collection starts once the YouTube
+              and Meta integrations are connected.
+            </>
+          ) : (
+            <>
+              <strong className="font-semibold text-slate-900">Demonstration Dataset:</strong> Live
+              comment ingestion via YouTube Data API and Meta Graph API is scheduled for Phase 2 backend
+              integration. Sources added here are saved locally as Demo Seed records ready for backend
+              cutover.
+            </>
+          )}
         </p>
       </div>
 
@@ -284,11 +326,11 @@ export const Sources: React.FC = () => {
           <div className="text-2xl font-semibold text-slate-900 tabular-nums mt-1">
             {summary.totalComments}
           </div>
-          <div className="text-xs text-slate-500 mt-1">Demo interactions mapped to sources</div>
+          <div className="text-xs text-slate-500 mt-1">{isLive ? 'Interactions mapped to sources' : 'Demo interactions mapped to sources'}</div>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-lg p-4">
-          <div className="text-xs font-medium text-slate-500">Last Demo Snapshot</div>
+          <div className="text-xs font-medium text-slate-500">{isLive ? 'Latest Interaction' : 'Last Demo Snapshot'}</div>
           <div className="text-sm font-semibold text-slate-900 tabular-nums mt-2">
             {summary.latestTimestamp ? formatDateTime(summary.latestTimestamp) : '—'}
           </div>
@@ -339,7 +381,7 @@ export const Sources: React.FC = () => {
               <option value="Active">Active</option>
               <option value="Paused">Paused</option>
               <option value="Disabled">Disabled</option>
-              <option value="Demo Seed">Demo Seed</option>
+              {!isLive && <option value="Demo Seed">Demo Seed</option>}
             </select>
           </div>
         </div>
@@ -378,7 +420,7 @@ export const Sources: React.FC = () => {
                         <span>{src.accountName}</span>
                         <span>·</span>
                         <a
-                          href={src.url}
+                          href={toSafeExternalUrl(src.url)}
                           target="_blank"
                           rel="noreferrer"
                           className="inline-flex items-center gap-1 text-blue-600 hover:text-blue-700"
@@ -571,6 +613,7 @@ export const Sources: React.FC = () => {
                 </button>
                 <button
                   type="submit"
+                  disabled={pending}
                   className="px-4 py-2 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-medium transition-colors"
                 >
                   {editingId ? 'Save Changes' : 'Register Source'}

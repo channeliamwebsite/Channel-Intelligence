@@ -10,6 +10,7 @@ import {
 import { personProfileService } from '../services';
 import { ProfileSortField } from '../services/profileService';
 import { useRepositoryVersion } from '../hooks/useDemoStore';
+import { actions, useActionRunner } from '../services/actions';
 import { Avatar } from '../components/common/Avatar';
 import { VerificationLabel } from '../components/common/StatusText';
 import { ScoreCell } from '../components/common/ScoreMetric';
@@ -57,6 +58,7 @@ const INDUSTRIES: Industry[] = [
 export const Profiles: React.FC = () => {
   const version = useRepositoryVersion();
   const { notify } = useToast();
+  const { run: runExport } = useActionRunner();
 
   const [search, setSearch] = useState('');
   const [designation, setDesignation] = useState<ProfessionalCategory | 'All'>('All');
@@ -138,7 +140,7 @@ export const Profiles: React.FC = () => {
     setPage(1);
   };
 
-  const handleExport = () => {
+  const handleExport = async () => {
     const all = personProfileService.query(
       {
         search,
@@ -172,6 +174,11 @@ export const Profiles: React.FC = () => {
       totalComments: p.totalComments,
     }));
 
+    // Live mode: the export is recorded in the audit log before the file is produced.
+    const logged = await runExport('Export not recorded', () =>
+      actions.logExport('person_profiles', rows.length).then(() => true),
+    );
+    if (!logged) return;
     exportToCsv(
       'channeliam-profile-intelligence.csv',
       [

@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { workspaceService } from '../services';
 import { useRepositoryVersion } from '../hooks/useDemoStore';
+import { isLive } from '../services/actions';
 import { IntegrationItem, IntegrationStatus } from '../types';
 import { IntegrationStatusLabel } from '../components/common/StatusText';
 import { formatDateTime } from '../utils/formatters';
@@ -80,13 +81,14 @@ export const Integrations: React.FC = () => {
         <ShieldAlert className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
         <div className="space-y-1 leading-relaxed">
           <p className="font-semibold text-slate-900">
-            Backend Integration Pending — Zero Fake Connections Enabled
+            {isLive
+              ? 'Live workspace — platform connectors not yet enabled'
+              : 'Backend Integration Pending — Zero Fake Connections Enabled'}
           </p>
           <p>
-            This phase delivers the complete Channeliam Audience Intelligence frontend using clearly
-            labeled demonstration data. No external APIs are queried from the browser, no API keys
-            are requested or stored in frontend code, and no integrations are falsely marked as
-            Connected.
+            {isLive
+              ? 'Workspace data is stored in Supabase. YouTube, Meta and Gemini connectors run only in secure backend functions and show their real status here once configured. No API keys are requested or stored in frontend code.'
+              : 'This phase delivers the complete Channeliam Audience Intelligence frontend using clearly labeled demonstration data. No external APIs are queried from the browser, no API keys are requested or stored in frontend code, and no integrations are falsely marked as Connected.'}
           </p>
         </div>
       </div>
@@ -146,7 +148,7 @@ export const Integrations: React.FC = () => {
                   <Clock className="h-3 w-3" />
                   Last Successful Sync:{' '}
                   <strong className="font-medium text-slate-700">
-                    {item.lastSyncedAt ? formatDateTime(item.lastSyncedAt) : 'Never — Demo Phase'}
+                    {item.lastSyncedAt ? formatDateTime(item.lastSyncedAt) : isLive ? 'Never' : 'Never — Demo Phase'}
                   </strong>
                 </span>
                 <span className="font-medium text-slate-600">Backend Integration Pending</span>

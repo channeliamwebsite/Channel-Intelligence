@@ -30,6 +30,15 @@ import {
   DEMO_SOCIAL_IDENTITIES,
 } from '../data/demoProfiles';
 import { DEMO_CONTENT_SOURCES } from '../data/demoSources';
+import { dataSource } from '../lib/runtimeConfig';
+
+/**
+ * Live mode (VITE_DATA_SOURCE=supabase): the store starts EMPTY, is filled only by
+ * LiveDataProvider from the database, is never seeded with demo records and is
+ * never written to localStorage (no personal data is persisted in the browser).
+ * Demo mode is unchanged.
+ */
+const LIVE = dataSource === 'supabase';
 
 const STORAGE_KEY = 'channeliam_audience_intel_demo_v2';
 
@@ -95,6 +104,26 @@ function cloneSeedState(): DemoStoreState {
   ) as DemoStoreState;
 }
 
+/** Empty store used in live mode before (and between) database loads. */
+export function createEmptyState(): DemoStoreState {
+  return {
+    profiles: [],
+    socialIdentities: [],
+    evidence: [],
+    companies: [],
+    comments: [],
+    contentSources: [],
+    leads: [],
+    crmContacts: [],
+    researchJobs: [],
+    verificationHistory: [],
+    aiAnalyses: [],
+    notifications: [],
+    integrations: [],
+    settings: { ...DEFAULT_SETTINGS, workspaceName: '' },
+  };
+}
+
 type Listener = () => void;
 
 class DemoRepository {
@@ -106,6 +135,7 @@ class DemoRepository {
   }
 
   private loadInitialState(): DemoStoreState {
+    if (LIVE) return createEmptyState();
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) {
@@ -133,6 +163,7 @@ class DemoRepository {
   }
 
   private persist(): void {
+    if (LIVE) return;
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(this.state));
     } catch {
@@ -155,13 +186,23 @@ class DemoRepository {
     return this.state;
   }
 
+  /** Live mode only: replaces the whole store with freshly loaded database data. */
+  replaceState(next: DemoStoreState): void {
+    if (!LIVE) return;
+    this.state = next;
+    this.emit();
+  }
+
   update(updater: (draft: DemoStoreState) => void): void {
+    // Live data changes only through the database (src/backend/api.ts), never locally.
+    if (LIVE) return;
     updater(this.state);
     this.persist();
     this.emit();
   }
 
   resetDemoData(): void {
+    if (LIVE) return;
     this.state = cloneSeedState();
     try {
       window.localStorage.removeItem(STORAGE_KEY);

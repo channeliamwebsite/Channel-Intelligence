@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { companyService, contentSourceService } from '../services';
 import { useRepositoryVersion } from '../hooks/useDemoStore';
+import { actions, isLive, useActionRunner } from '../services/actions';
 import { Avatar } from '../components/common/Avatar';
 import {
   IdentityMatchLabel,
@@ -19,12 +20,16 @@ import {
 import { ScoreCell } from '../components/common/ScoreMetric';
 import { EmptyState } from '../components/common/TablePrimitives';
 import { useToast } from '../components/common/ToastProvider';
+import { usePermissions } from '../auth/usePermissions';
 import { formatDateTime } from '../utils/formatters';
+import { toSafeExternalUrl, UNSAFE_URL_MESSAGE } from '../utils/url';
 
 export const CompanyDetail: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const version = useRepositoryVersion();
   const { notify } = useToast();
+  const { guard } = usePermissions();
+  const { run } = useActionRunner();
 
   const [researchSummary, setResearchSummary] = useState('');
   const [researchUrl, setResearchUrl] = useState('');
@@ -52,10 +57,22 @@ export const CompanyDetail: React.FC = () => {
     );
   }
 
-  const handleAddResearch = (e: React.FormEvent) => {
+  const handleAddResearch = async (e: React.FormEvent) => {
+    if (!guard('addResearch')) {
+      e.preventDefault();
+      return;
+    }
     e.preventDefault();
     if (!researchSummary.trim()) return;
-    companyService.addResearchEntry(company.id, researchSummary, researchUrl);
+    const safeUrl = toSafeExternalUrl(researchUrl);
+    if (researchUrl.trim() && !safeUrl) {
+      notify('Invalid source URL', UNSAFE_URL_MESSAGE, 'warning');
+      return;
+    }
+    const ok = await run('Research note not saved', () =>
+      actions.addCompanyResearch(company.id, researchSummary, safeUrl).then(() => true),
+    );
+    if (!ok) return;
     setResearchSummary('');
     setResearchUrl('');
     notify('Company research logged', `Added research note for ${company.name}.`, 'success');
@@ -71,7 +88,7 @@ export const CompanyDetail: React.FC = () => {
           <ArrowLeft className="h-3.5 w-3.5" />
           Back to Company Intelligence
         </Link>
-        <span className="text-[11px] text-slate-400">Account Intelligence · Demo Data</span>
+        <span className="text-[11px] text-slate-400">{isLive ? 'Account Intelligence' : 'Account Intelligence · Demo Data'}</span>
       </div>
 
       {/* Company Overview Header */}
@@ -94,7 +111,7 @@ export const CompanyDetail: React.FC = () => {
                 <span>{company.employeeRange} employees</span>
                 <span>·</span>
                 <a
-                  href={company.website}
+                  href={toSafeExternalUrl(company.website)}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-1 text-blue-600 hover:underline"
@@ -214,7 +231,7 @@ export const CompanyDetail: React.FC = () => {
                       <span>{ev.sourceType}</span>
                       <span>·</span>
                       <a
-                        href={ev.sourceUrl}
+                        href={toSafeExternalUrl(ev.sourceUrl)}
                         target="_blank"
                         rel="noreferrer"
                         className="text-blue-600 hover:underline inline-flex items-center gap-1"
@@ -368,7 +385,7 @@ export const CompanyDetail: React.FC = () => {
                   <p className="text-slate-800 leading-relaxed">{item.summary}</p>
                   {item.sourceUrl && (
                     <a
-                      href={item.sourceUrl}
+                      href={toSafeExternalUrl(item.sourceUrl)}
                       target="_blank"
                       rel="noreferrer"
                       className="text-[11px] text-blue-600 hover:underline mt-0.5 block truncate"

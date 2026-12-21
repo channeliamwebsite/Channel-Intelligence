@@ -1,5 +1,6 @@
 import { IdentityMatchStatus, SocialIdentity } from '../types';
 import { demoRepository } from './demoRepository';
+import { createId } from '../utils/ids';
 import { CURRENT_ANALYST } from '../data/demoAssets';
 
 export interface ISocialIdentityService {
@@ -89,7 +90,7 @@ export const socialIdentityService: ISocialIdentityService = {
       ).length;
 
       draft.notifications.unshift({
-        id: `notif-${Date.now()}`,
+        id: createId('notif'),
         title: `Social identity ${mode.toLowerCase()}`,
         description: `${identity.platform} account ${identity.username} linked to ${profile.fullName}.`,
         category: 'identity',

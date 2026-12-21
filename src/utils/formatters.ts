@@ -81,7 +81,13 @@ export function exportToCsv<T extends Record<string, unknown>>(
   rows: T[],
 ): void {
   const escapeCell = (val: unknown): string => {
-    const str = val === null || val === undefined ? '' : String(val);
+    let str = val === null || val === undefined ? '' : String(val);
+    // Neutralise spreadsheet formula injection: text starting with = + - @ (or a
+    // tab / carriage return) would be executed by Excel or Sheets. Plain numbers
+    // such as -12 are left untouched.
+    if (typeof val !== 'number' && /^[=+\-@\t\r]/.test(str)) {
+      str = `'${str}`;
+    }
     if (/[",\n\r]/.test(str)) {
       return `"${str.replace(/"/g, '""')}"`;
     }

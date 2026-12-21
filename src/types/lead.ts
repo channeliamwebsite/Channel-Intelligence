@@ -41,6 +41,8 @@ export interface QualifiedLead {
   crmApprovedAt?: string;
   crmDuplicateReason?: string;
   assignedTo: string;
+  /** Live data only: user id of the assignee (assignedTo holds the display name). */
+  assignedToId?: string | null;
   suggestedChanneliamTrack: string;
   notes: LeadNote[];
   createdAt: string;
@@ -84,8 +86,8 @@ export interface ResearchHistoryEntry {
 export interface ResearchJob {
   id: string;
   profileId: string;
-  socialIdentityId: string;
-  triggerCommentId: string;
+  socialIdentityId: string | null; // null when the profile has no linked social identity yet
+  triggerCommentId: string | null; // null when no comment triggered the job (e.g. manual request)
   status: ResearchJobStatus;
   currentStage: PipelineStage;
   businessRelevancePassed: boolean;

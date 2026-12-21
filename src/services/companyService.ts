@@ -7,6 +7,8 @@ import {
   SocialIdentity,
 } from '../types';
 import { demoRepository } from './demoRepository';
+import { createId } from '../utils/ids';
+import { toSafeExternalUrl } from '../utils/url';
 import { CURRENT_ANALYST } from '../data/demoAssets';
 
 export interface CompanyWithStats extends Company {
@@ -75,9 +77,9 @@ export const companyService: ICompanyService = {
       const company = draft.companies.find((c) => c.id === companyId);
       if (!company) return;
       company.researchHistory.unshift({
-        id: `crh-${Date.now()}`,
+        id: createId('crh'),
         summary: summary.trim(),
-        sourceUrl: sourceUrl?.trim() || undefined,
+        sourceUrl: toSafeExternalUrl(sourceUrl),
         recordedBy: CURRENT_ANALYST.name,
         recordedAt: new Date().toISOString(),
       });

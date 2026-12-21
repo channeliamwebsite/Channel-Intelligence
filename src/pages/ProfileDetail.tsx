@@ -27,9 +27,9 @@ import {
   leadService,
   personProfileService,
   socialIdentityService,
-  verificationService,
 } from '../services';
 import { useRepositoryVersion } from '../hooks/useDemoStore';
+import { actions, isLive, useActionRunner } from '../services/actions';
 import { Avatar } from '../components/common/Avatar';
 import {
   IdentityMatchLabel,
@@ -39,7 +39,9 @@ import {
 import { ThreeScoreStrip } from '../components/common/ScoreMetric';
 import { EmptyState } from '../components/common/TablePrimitives';
 import { useToast } from '../components/common/ToastProvider';
+import { usePermissions } from '../auth/usePermissions';
 import { formatDate, formatDateTime } from '../utils/formatters';
+import { toSafeExternalUrl, UNSAFE_URL_MESSAGE } from '../utils/url';
 
 const CATEGORIES: ProfessionalCategory[] = [
   'CEO',
@@ -90,6 +92,8 @@ export const ProfileDetail: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const version = useRepositoryVersion();
   const { notify } = useToast();
+  const { guard } = usePermissions();
+  const { run, pending } = useActionRunner();
 
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [researchUrl, setResearchUrl] = useState('');
@@ -167,27 +171,47 @@ export const ProfileDetail: React.FC = () => {
     setEditModalOpen(true);
   };
 
-  const handleSaveEdit = (e: React.FormEvent) => {
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    if (!guard('editProfile')) {
+      e.preventDefault();
+      return;
+    }
     e.preventDefault();
-    personProfileService.updateProfile(profile.id, {
-      fullName: editForm.fullName.trim() || profile.fullName,
-      designation: editForm.designation.trim() || 'Unknown',
-      professionalCategory: editForm.professionalCategory,
-      companyName: editForm.companyName.trim() || 'Unknown',
-      industry: editForm.industry,
-      location: editForm.location.trim() || 'Unknown',
-      website: editForm.website.trim() || undefined,
-    });
+    const safeWebsite = toSafeExternalUrl(editForm.website);
+    if (editForm.website.trim() && !safeWebsite) {
+      notify('Invalid website', UNSAFE_URL_MESSAGE, 'warning');
+      return;
+    }
+    const ok = await run('Profile not saved', () =>
+      actions
+        .updateProfile(profile.id, {
+          fullName: editForm.fullName.trim() || profile.fullName,
+          designation: editForm.designation.trim() || 'Unknown',
+          professionalCategory: editForm.professionalCategory,
+          companyName: editForm.companyName.trim() || 'Unknown',
+          industry: editForm.industry,
+          location: editForm.location.trim() || 'Unknown',
+          website: safeWebsite,
+        })
+        .then(() => true),
+    );
+    if (!ok) return;
     setEditModalOpen(false);
     notify('Profile updated', `Saved changes to ${editForm.fullName}.`, 'success');
   };
 
-  const handleVerifyProfile = () => {
-    verificationService.reviewProfile(
-      profile.id,
-      'Approved',
-      'Human verified directly from Profile Detail workspace after inspecting evidence.',
+  const handleVerifyProfile = async () => {
+    if (!guard('verify')) return;
+    const ok = await run('Verification failed', () =>
+      actions
+        .reviewProfile(
+          profile.id,
+          'Approved',
+          'Human verified directly from Profile Detail workspace after inspecting evidence.',
+        )
+        .then(() => true),
     );
+    if (!ok) return;
     notify(
       'Profile marked Human Verified',
       `${profile.fullName} and pending evidence claims approved.`,
@@ -195,11 +219,12 @@ export const ProfileDetail: React.FC = () => {
     );
   };
 
-  const handleMarkNotRelevant = () => {
-    personProfileService.updateProfile(profile.id, {
-      isBusinessRelevant: false,
-      leadPriority: 'D',
-    });
+  const handleMarkNotRelevant = async () => {
+    if (!guard('editProfile')) return;
+    const ok = await run('Profile not updated', () =>
+      actions.updateProfile(profile.id, { isBusinessRelevant: false, leadPriority: 'D' }).then(() => true),
+    );
+    if (!ok) return;
     notify(
       'Marked as Not Relevant',
       `${profile.fullName} excluded from active commercial lead priorities.`,
@@ -207,8 +232,11 @@ export const ProfileDetail: React.FC = () => {
     );
   };
 
-  const handleAddToLeads = () => {
-    const { created } = leadService.createOrGetLeadFromProfile(profile.id);
+  const handleAddToLeads = async () => {
+    if (!guard('manageLeads')) return;
+    const res = await run('Could not add to leads', () => actions.createOrGetLead(profile.id));
+    if (!res) return;
+    const { created } = res;
     notify(
       created ? 'Added to Qualified Leads' : 'Already in Qualified Leads',
       `${profile.fullName} is tracked in Lead Qualification.`,
@@ -216,10 +244,22 @@ export const ProfileDetail: React.FC = () => {
     );
   };
 
-  const handleAddResearchNote = (e: React.FormEvent) => {
+  const handleAddResearchNote = async (e: React.FormEvent) => {
+    if (!guard('addResearch')) {
+      e.preventDefault();
+      return;
+    }
     e.preventDefault();
     if (!researchNote.trim()) return;
-    personProfileService.addResearchNote(profile.id, researchNote, researchUrl);
+    const safeUrl = toSafeExternalUrl(researchUrl);
+    if (researchUrl.trim() && !safeUrl) {
+      notify('Invalid evidence URL', UNSAFE_URL_MESSAGE, 'warning');
+      return;
+    }
+    const ok = await run('Research note not saved', () =>
+      actions.addProfileResearchNote(profile.id, researchNote, safeUrl).then(() => true),
+    );
+    if (!ok) return;
     setResearchNote('');
     setResearchUrl('');
     notify(
@@ -231,17 +271,26 @@ export const ProfileDetail: React.FC = () => {
     );
   };
 
-  const handleRunProfileResearch = () => {
+  const handleRunProfileResearch = async () => {
+    if (!guard('runResearch')) return;
     setRunningResearch(true);
-    window.setTimeout(() => {
-      const created = personProfileService.runSimulatedProfileResearch(profile.id);
-      setRunningResearch(false);
+    if (!isLive) await new Promise((resolve) => window.setTimeout(resolve, 650));
+    const res = await run('Research not started', () => actions.requestProfileResearch(profile.id));
+    setRunningResearch(false);
+    if (!res) return;
+    if (res.kind === 'simulated') {
       notify(
         'Simulated demo research completed',
-        `Added AI-inferred evidence (${created.confidence}% confidence) awaiting human review. No external websites were scraped in this frontend demo.`,
+        `Added AI-inferred evidence (${res.evidence.confidence}% confidence) awaiting human review. No external websites were scraped in this frontend demo.`,
         'info',
       );
-    }, 650);
+    } else {
+      notify(
+        'Research job queued',
+        'The job is in the Research Queue. Automated research runs once the research worker is enabled; no evidence is generated in the browser.',
+        'info',
+      );
+    }
   };
 
   return (
@@ -256,7 +305,7 @@ export const ProfileDetail: React.FC = () => {
           Back to Profile Intelligence
         </Link>
         <span className="text-[11px] text-slate-400">
-          Consolidated Profile · Demo Dataset
+          {isLive ? 'Consolidated Profile' : 'Consolidated Profile · Demo Dataset'}
         </span>
       </div>
 
@@ -295,7 +344,7 @@ export const ProfileDetail: React.FC = () => {
                 </span>
                 {profile.website && (
                   <a
-                    href={profile.website}
+                    href={toSafeExternalUrl(profile.website)}
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex items-center gap-1 text-blue-600 hover:underline"
@@ -307,7 +356,7 @@ export const ProfileDetail: React.FC = () => {
                 {profile.socialLinks.map((link) => (
                   <a
                     key={link.url}
-                    href={link.url}
+                    href={toSafeExternalUrl(link.url)}
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex items-center gap-1 text-slate-600 hover:text-blue-700"
@@ -480,7 +529,7 @@ export const ProfileDetail: React.FC = () => {
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <a
-                      href={sid.publicProfileUrl}
+                      href={toSafeExternalUrl(sid.publicProfileUrl)}
                       target="_blank"
                       rel="noreferrer"
                       className="px-2.5 py-1.5 rounded border border-slate-200 text-xs text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1 whitespace-nowrap"
@@ -491,8 +540,13 @@ export const ProfileDetail: React.FC = () => {
                     {linkedIdentities.length > 1 && (
                       <button
                         type="button"
-                        onClick={() => {
-                          socialIdentityService.unlinkIdentity(sid.id);
+                        disabled={pending}
+                        onClick={async () => {
+                          if (!guard('linkIdentity')) return;
+                          const ok = await run('Identity not unlinked', () =>
+                            actions.unlinkIdentity(sid.id).then(() => true),
+                          );
+                          if (!ok) return;
                           notify(
                             'Social identity unlinked',
                             `${sid.username} separated as Unmatched.`,
@@ -539,12 +593,13 @@ export const ProfileDetail: React.FC = () => {
                     </div>
                     <button
                       type="button"
-                      onClick={() => {
-                        socialIdentityService.linkIdentityToProfile(
-                          pot.id,
-                          profile.id,
-                          'Manually linked',
+                      disabled={pending}
+                      onClick={async () => {
+                        if (!guard('linkIdentity')) return;
+                        const ok = await run('Identity not linked', () =>
+                          actions.linkIdentity(pot.id, profile.id, 'Manually linked').then(() => true),
                         );
+                        if (!ok) return;
                         notify(
                           'Identity manually linked',
                           `${pot.username} is now linked to ${profile.fullName}.`,
@@ -580,7 +635,9 @@ export const ProfileDetail: React.FC = () => {
 
             {evidenceList.length === 0 ? (
               <div className="p-6 text-xs text-slate-500 text-center">
-                No extracted professional evidence on record yet. Add a research URL or run simulated demo research to investigate.
+                {isLive
+                  ? 'No extracted professional evidence on record yet. Add a research URL or queue profile research to investigate.'
+                  : 'No extracted professional evidence on record yet. Add a research URL or run simulated demo research to investigate.'}
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
@@ -615,7 +672,7 @@ export const ProfileDetail: React.FC = () => {
                           <span>Source: {ev.sourceType}</span>
                           <span>·</span>
                           <a
-                            href={ev.evidenceUrl}
+                            href={toSafeExternalUrl(ev.evidenceUrl)}
                             target="_blank"
                             rel="noreferrer"
                             className="text-blue-600 hover:underline inline-flex items-center gap-1"
@@ -637,8 +694,13 @@ export const ProfileDetail: React.FC = () => {
                         {ev.verificationStatus !== 'human_verified' && (
                           <button
                             type="button"
-                            onClick={() => {
-                              evidenceService.verifyEvidenceItem(ev.id, 'human_verified');
+                            disabled={pending}
+                            onClick={async () => {
+                              if (!guard('verify')) return;
+                              const ok = await run('Evidence not verified', () =>
+                                actions.verifyEvidence(ev.id, 'human_verified').then(() => true),
+                              );
+                              if (!ok) return;
                               notify('Evidence verified', `${ev.attributeName} marked Human Verified.`, 'success');
                             }}
                             className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 hover:text-emerald-800"
@@ -761,7 +823,9 @@ export const ProfileDetail: React.FC = () => {
                 Assisted Profile Research
               </h3>
               <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
-                Frontend demonstration workflow. Simulated runs generate clearly labelled demo evidence without accessing live external websites.
+                {isLive
+                  ? 'Queues a research job for this profile. Evidence appears here for human review once the research worker has run.'
+                  : 'Frontend demonstration workflow. Simulated runs generate clearly labelled demo evidence without accessing live external websites.'}
               </p>
             </div>
 
@@ -774,12 +838,12 @@ export const ProfileDetail: React.FC = () => {
               {runningResearch ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Running Simulated Demo Research...
+                  {isLive ? 'Queuing Research Job...' : 'Running Simulated Demo Research...'}
                 </>
               ) : (
                 <>
                   <Search className="h-3.5 w-3.5" />
-                  Run Profile Research (Demo Simulation)
+                  {isLive ? 'Queue Profile Research' : 'Run Profile Research (Demo Simulation)'}
                 </>
               )}
             </button>
@@ -837,7 +901,7 @@ export const ProfileDetail: React.FC = () => {
                     <p className="text-slate-800 leading-relaxed">{rn.note}</p>
                     {rn.url && (
                       <a
-                        href={rn.url}
+                        href={toSafeExternalUrl(rn.url)}
                         target="_blank"
                         rel="noreferrer"
                         className="text-[11px] text-blue-600 hover:underline mt-1 block truncate"
