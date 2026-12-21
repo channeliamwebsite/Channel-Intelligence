@@ -1,6 +1,6 @@
 # Production Activation Plan: switching the live app to Supabase
 
-_Date: 2026-12-21. Status: **in progress.** B1 is done (PRs #1 and #2 merged); B2 is settled (addresses below); B4 is done in code (Google button hidden). The Supabase change is drafted in `supabase/config.jsonc` but **not pushed**, and **no Vercel variables are set**._
+_Date: 2026-12-21. Status: **in progress.** B1 is done (PRs #1 and #2 merged); B2 is settled (addresses below); B4 is done in code (Google button hidden). Phase 1 redirect settings were **pushed on 2026-12-21** (see below). **No Vercel variables are set.**_
 
 Related documents: [FRONTEND_SUPABASE_INTEGRATION_REPORT.md](FRONTEND_SUPABASE_INTEGRATION_REPORT.md) (what was built and tested) · [AUTH_IMPLEMENTATION_REPORT.md §7](AUTH_IMPLEMENTATION_REPORT.md) · [SECURITY_PLAN.md](SECURITY_PLAN.md)
 
@@ -59,6 +59,16 @@ Done by me with the Supabase CLI (`supabase config push`), the same way as befor
   - `<origin>/auth/callback`
   - `<origin>/auth/callback?next=**`
 - Nothing else in the file changed. Email templates and SMTP are still to do (B3).
+
+**Applied 2026-12-21** with `supabase config push`, after a read-only `supabase config diff`. Exactly three Auth settings changed:
+
+| Setting | Was (live) | Now |
+|---|---|---|
+| `additional_redirect_urls` | `http://localhost:3000`, `http://127.0.0.1:3000`, `https://channel-intelligence-ten.vercel.app/**`, preview `/**` | the 8 exact `/auth/callback` entries above |
+| `enable_signup` | `true` (switched on outside this repo) | `false` (invite-only, D1) |
+| `oauth_server.enabled` | `true` (switched on outside this repo) | `false` (not used) |
+
+`site_url` was already the production address. The pooler values in the file were set to the live ones (pool size 15, max client connections 200), so they were not changed. A diff after the push shows 0 differences.
 
 ## 4. Phase 2: a preview deployment first
 

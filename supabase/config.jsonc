@@ -59,9 +59,9 @@
       // Configure one of the supported pooler modes: `transaction`, `session`.
       "pool_mode": "transaction",
       // How many server connections to allow per user/database pair.
-      "default_pool_size": 20,
+      "default_pool_size": 15, // matches the hosted project (2026-12-21)
       // Maximum number of client connections allowed.
-      "max_client_conn": 100
+      "max_client_conn": 200 // matches the hosted project (2026-12-21)
     },
 
     // "vault": {
