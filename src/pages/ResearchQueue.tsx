@@ -18,10 +18,12 @@ import {
   socialIdentityService,
 } from '../services';
 import { useRepositoryVersion } from '../hooks/useDemoStore';
+import { actions, isLive, useActionRunner } from '../services/actions';
 import { Avatar } from '../components/common/Avatar';
 import { ResearchStatusLabel, VerificationLabel } from '../components/common/StatusText';
 import { EmptyState } from '../components/common/TablePrimitives';
 import { useToast } from '../components/common/ToastProvider';
+import { usePermissions } from '../auth/usePermissions';
 import { formatDateTime } from '../utils/formatters';
 
 const STATUS_TABS: Array<ResearchJobStatus | 'All'> = [
@@ -36,6 +38,8 @@ const STATUS_TABS: Array<ResearchJobStatus | 'All'> = [
 export const ResearchQueue: React.FC = () => {
   const version = useRepositoryVersion();
   const { notify } = useToast();
+  const { guard } = usePermissions();
+  const { run } = useActionRunner();
 
   const [activeStatus, setActiveStatus] = useState<ResearchJobStatus | 'All'>('All');
   const [expandedJobIds, setExpandedJobIds] = useState<Record<string, boolean>>({});
@@ -84,21 +88,25 @@ export const ResearchQueue: React.FC = () => {
     { label: 'Verification queue', value: pipelineCounts.awaitingVerification },
   ];
 
-  const handleRunOrRetry = (jobId: string, isRetry: boolean) => {
+  const handleRunOrRetry = async (jobId: string, isRetry: boolean) => {
+    if (!guard('runResearch')) return;
     setRunningJobId(jobId);
-    window.setTimeout(() => {
-      const updated = isRetry
-        ? researchJobService.retryFailedJob(jobId)
-        : researchJobService.runDemoJob(jobId);
-      setRunningJobId(null);
-      if (updated) {
-        notify(
-          isRetry ? 'Research job retried (Demo)' : 'Research job executed (Demo)',
-          `Status is now "${updated.status}". Extracted evidence requires human verification before becoming verified fact.`,
-          'info',
-        );
-      }
-    }, 550);
+    if (!isLive) await new Promise((resolve) => window.setTimeout(resolve, 550));
+    const ok = await run(isRetry ? 'Retry failed' : 'Research job not run', () =>
+      (isRetry ? actions.retryResearchJob(jobId) : actions.runDemoResearchJob(jobId)).then(() => true),
+    );
+    setRunningJobId(null);
+    if (!ok) return;
+    if (isLive) {
+      notify('Research job re-queued', 'The job is pending again and will run when the research worker picks it up.', 'info');
+      return;
+    }
+    const updated = researchJobService.listAll().find((j) => j.id === jobId);
+    notify(
+      isRetry ? 'Research job retried (Demo)' : 'Research job executed (Demo)',
+      `Status is now "${updated?.status ?? 'updated'}". Extracted evidence requires human verification before becoming verified fact.`,
+      'info',
+    );
   };
 
   const toggleHistory = (jobId: string) => {
@@ -133,7 +141,7 @@ export const ResearchQueue: React.FC = () => {
             Selective Intelligence Workflow
           </h3>
           <span className="text-[11px] text-slate-400">
-            Simulated Frontend Demonstration Queue
+            {isLive ? 'Live research job queue' : 'Simulated Frontend Demonstration Queue'}
           </span>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2.5">
@@ -196,8 +204,8 @@ export const ResearchQueue: React.FC = () => {
         ) : (
           filteredJobs.map((job) => {
             const profile = profileMap.get(job.profileId);
-            const identity = identityMap.get(job.socialIdentityId);
-            const triggerComment = commentMap.get(job.triggerCommentId);
+            const identity = job.socialIdentityId ? identityMap.get(job.socialIdentityId) : undefined;
+            const triggerComment = job.triggerCommentId ? commentMap.get(job.triggerCommentId) : undefined;
             const expanded = Boolean(expandedJobIds[job.id]);
             const isRunning = runningJobId === job.id;
 
@@ -274,7 +282,8 @@ export const ResearchQueue: React.FC = () => {
 
                   {/* Actions */}
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {(job.status === 'Research pending' || job.status === 'Research running') && (
+                    {/* Live jobs are run by the backend worker, never from the browser. */}
+                    {!isLive && (job.status === 'Research pending' || job.status === 'Research running') && (
                       <button
                         type="button"
                         disabled={isRunning}

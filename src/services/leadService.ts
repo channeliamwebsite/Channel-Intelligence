@@ -8,6 +8,7 @@ import {
   ResearchJobStatus,
 } from '../types';
 import { demoRepository } from './demoRepository';
+import { createId } from '../utils/ids';
 import { CURRENT_ANALYST } from '../data/demoAssets';
 
 export interface CRMDuplicateCheckResult {
@@ -95,7 +96,7 @@ export const leadService: IQualifiedLeadService = {
       const confScore = profile?.evidenceConfidence ?? 50;
 
       createdLead = {
-        id: `lead-${Date.now()}`,
+        id: createId('lead'),
         profileId,
         professionalScore: profScore,
         opportunityScore: oppScore,
@@ -113,7 +114,7 @@ export const leadService: IQualifiedLeadService = {
           'Business Intelligence Follow-Up',
         notes: [
           {
-            id: `ln-${Date.now()}`,
+            id: createId('ln'),
             author: CURRENT_ANALYST.name,
             content: 'Promoted to Qualified Leads from Audience Intelligence workspace.',
             createdAt: now,
@@ -125,7 +126,7 @@ export const leadService: IQualifiedLeadService = {
       draft.leads.unshift(createdLead);
 
       draft.notifications.unshift({
-        id: `notif-${Date.now()}`,
+        id: createId('notif'),
         title: `New lead added: ${profile?.fullName ?? profileId}`,
         description: `Priority ${createdLead.priority} · Opp ${oppScore} / Prof ${profScore} / Conf ${confScore}%`,
         category: 'lead',
@@ -181,7 +182,7 @@ export const leadService: IQualifiedLeadService = {
       if (!lead) return;
       const now = new Date().toISOString();
       lead.notes.unshift({
-        id: `ln-${Date.now()}`,
+        id: createId('ln'),
         author: CURRENT_ANALYST.name,
         content: content.trim(),
         createdAt: now,
@@ -355,7 +356,7 @@ export const researchJobService: IResearchJobService = {
       job.updatedAt = now;
 
       job.history.unshift({
-        id: `rh-${Date.now()}`,
+        id: createId('rh'),
         timestamp: now,
         stage: 'Verification queue',
         status: nextStatus,
@@ -367,7 +368,7 @@ export const researchJobService: IResearchJobService = {
 
       if (profile) {
         draft.evidence.unshift({
-          id: `ev-job-${Date.now()}`,
+          id: createId('ev-job'),
           profileId: profile.id,
           attributeName: hasCompany ? 'Company & Role Corroboration' : 'Public Bio Scan',
           extractedValue: hasCompany
@@ -415,7 +416,7 @@ export const researchJobService: IResearchJobService = {
         existing.currentStage = 'Profile research';
         existing.updatedAt = now;
         existing.history.unshift({
-          id: `rh-${Date.now()}`,
+          id: createId('rh'),
           timestamp: now,
           stage: 'Profile research',
           status: 'Research pending',
@@ -428,10 +429,10 @@ export const researchJobService: IResearchJobService = {
       const identity = draft.socialIdentities.find((i) => i.personProfileId === profileId);
       const comment = draft.comments.find((c) => c.commenterId === profileId);
       created = {
-        id: `rj-${Date.now()}`,
+        id: createId('rj'),
         profileId,
-        socialIdentityId: identity?.id ?? 'sid-01',
-        triggerCommentId: comment?.id ?? 'cmt-001',
+        socialIdentityId: identity?.id ?? null,
+        triggerCommentId: comment?.id ?? null,
         status: 'Research pending',
         currentStage: 'Business relevance filtering',
         businessRelevancePassed: true,
@@ -442,7 +443,7 @@ export const researchJobService: IResearchJobService = {
         updatedAt: now,
         history: [
           {
-            id: `rh-${Date.now()}`,
+            id: createId('rh'),
             timestamp: now,
             stage: 'Business relevance filtering',
             status: 'Research pending',

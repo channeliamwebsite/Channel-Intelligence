@@ -14,12 +14,9 @@ import {
 } from 'lucide-react';
 import { CRMSyncStatus, LeadPriority, LeadStatus, QualifiedLead } from '../types';
 import { TEAM_MEMBERS } from '../data/demoAssets';
-import {
-  crmSyncService,
-  leadService,
-  personProfileService,
-  verificationService,
-} from '../services';
+import { leadService, personProfileService } from '../services';
+import { actions, isLive, useActionRunner } from '../services/actions';
+import { useLive } from '../services/liveContext';
 import { useRepositoryVersion } from '../hooks/useDemoStore';
 import { Avatar } from '../components/common/Avatar';
 import {
@@ -30,6 +27,7 @@ import {
 import { ScoreCell } from '../components/common/ScoreMetric';
 import { EmptyState } from '../components/common/TablePrimitives';
 import { useToast } from '../components/common/ToastProvider';
+import { usePermissions } from '../auth/usePermissions';
 import { exportToCsv, formatDateTime, verificationStatusLabel } from '../utils/formatters';
 
 const LEAD_STATUSES: LeadStatus[] = [
@@ -54,6 +52,21 @@ const CRM_STATUSES: CRMSyncStatus[] = [
 export const Leads: React.FC = () => {
   const version = useRepositoryVersion();
   const { notify } = useToast();
+  const { run: runExport } = useActionRunner();
+  const { can, guard } = usePermissions();
+  const { run, pending } = useActionRunner();
+  const liveData = useLive();
+  // Demo: the demo team roster (names). Live: the workspace's real members (user ids).
+  const assigneeOptions = useMemo(
+    () =>
+      isLive
+        ? [
+            { value: '', label: 'Unassigned' },
+            ...(liveData?.members ?? []).map((m) => ({ value: m.user_id, label: m.full_name || m.email || 'Team member' })),
+          ]
+        : TEAM_MEMBERS.map((member) => ({ value: member, label: member })),
+    [liveData],
+  );
 
   const [search, setSearch] = useState('');
   const [priorityFilter, setPriorityFilter] = useState<LeadPriority | 'All'>('All');
@@ -95,8 +108,10 @@ export const Leads: React.FC = () => {
     return notesLeadId ? leadService.getById(notesLeadId) : undefined;
   }, [notesLeadId, version]);
 
-  const handleApproveCrm = (leadId: string) => {
-    const res = crmSyncService.approveForCrmTransfer(leadId);
+  const handleApproveCrm = async (leadId: string) => {
+    if (!guard('approveCrm')) return;
+    const res = await run('CRM approval failed', () => actions.approveLeadForCrm(leadId));
+    if (!res) return;
     if (res.status === 'Duplicate Detected') {
       notify('Duplicate CRM contact prevented', res.message, 'warning');
     } else if (res.status === 'Approved for CRM') {
@@ -106,8 +121,10 @@ export const Leads: React.FC = () => {
     }
   };
 
-  const handleLinkDuplicateCrm = (leadId: string, crmId: string) => {
-    crmSyncService.linkToExistingCrmContact(leadId, crmId);
+  const handleLinkDuplicateCrm = async (leadId: string, crmId: string) => {
+    if (!guard('approveCrm')) return;
+    const ok = await run('Could not link CRM contact', () => actions.linkLeadToCrmContact(leadId, crmId).then(() => true));
+    if (!ok) return;
     notify(
       'Linked to existing CRM contact',
       `Mapped lead to ${crmId} without creating a duplicate record.`,
@@ -115,24 +132,31 @@ export const Leads: React.FC = () => {
     );
   };
 
-  const handleVerifyInline = (profileId: string, name: string) => {
-    verificationService.reviewProfile(
-      profileId,
-      'Approved',
-      'Verified from Lead Qualification workspace.',
+  const handleVerifyInline = async (profileId: string, name: string) => {
+    if (!guard('verify')) return;
+    const ok = await run('Verification failed', () =>
+      actions
+        .reviewProfile(profileId, 'Approved', 'Verified from Lead Qualification workspace.')
+        .then(() => true),
     );
+    if (!ok) return;
     notify('Profile verified', `${name} is now Human Verified and Qualified.`, 'success');
   };
 
-  const handleAddNote = (e: React.FormEvent) => {
+  const handleAddNote = async (e: React.FormEvent) => {
+    if (!guard('manageLeads')) {
+      e.preventDefault();
+      return;
+    }
     e.preventDefault();
     if (!notesLeadId || !newNoteText.trim()) return;
-    leadService.addNote(notesLeadId, newNoteText);
+    const ok = await run('Note not saved', () => actions.addLeadNote(notesLeadId, newNoteText).then(() => true));
+    if (!ok) return;
     setNewNoteText('');
     notify('Lead note saved', 'Timestamped note recorded on lead.', 'success');
   };
 
-  const handleExportCsv = () => {
+  const handleExportCsv = async () => {
     const rows = filteredLeads.map((l) => {
       const p = profileMap.get(l.profileId);
       return {
@@ -154,6 +178,11 @@ export const Leads: React.FC = () => {
       };
     });
 
+    // Live mode: the export is recorded in the audit log before the file is produced.
+    const logged = await runExport('Export not recorded', () =>
+      actions.logExport('qualified_leads', rows.length).then(() => true),
+    );
+    if (!logged) return;
     exportToCsv(
       'channeliam-qualified-leads.csv',
       [
@@ -216,7 +245,7 @@ export const Leads: React.FC = () => {
           <div className="mt-1 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
             {counts.total}
           </div>
-          <div className="text-[11px] text-slate-500 mt-1">Demo commercial pipeline</div>
+          <div className="text-[11px] text-slate-500 mt-1">{isLive ? 'Commercial pipeline' : 'Demo commercial pipeline'}</div>
         </div>
         <div className="bg-white border border-slate-200 rounded-lg p-4">
           <div className="text-xs font-medium text-slate-500">Priority A · High</div>
@@ -399,9 +428,13 @@ export const Leads: React.FC = () => {
                         <select
                           aria-label={`Change lead status for ${profile.fullName}`}
                           value={lead.status}
-                          onChange={(e) => {
-                            leadService.updateStatus(lead.id, e.target.value as LeadStatus);
-                            notify('Lead status updated', `${profile.fullName} → ${e.target.value}`, 'success');
+                          disabled={!can('manageLeads') || pending}
+                          onChange={async (e) => {
+                            const next = e.target.value as LeadStatus;
+                            const ok = await run('Lead status not changed', () =>
+                              actions.updateLeadStatus(lead.id, next).then(() => true),
+                            );
+                            if (ok) notify('Lead status updated', `${profile.fullName} → ${next}`, 'success');
                           }}
                           className="h-7 px-2 text-xs bg-white border border-slate-200 rounded text-slate-800"
                         >
@@ -415,16 +448,21 @@ export const Leads: React.FC = () => {
                       <td className="py-3 px-3 align-top">
                         <select
                           aria-label={`Assign owner for ${profile.fullName}`}
-                          value={lead.assignedTo}
-                          onChange={(e) => {
-                            leadService.assignLead(lead.id, e.target.value);
-                            notify('Lead owner updated', `Assigned ${profile.fullName} to ${e.target.value}.`, 'info');
+                          value={isLive ? lead.assignedToId ?? '' : lead.assignedTo}
+                          disabled={!can('manageLeads') || pending}
+                          onChange={async (e) => {
+                            const value = e.target.value;
+                            const label = assigneeOptions.find((o) => o.value === value)?.label ?? value;
+                            const ok = await run('Lead owner not changed', () =>
+                              actions.assignLead(lead.id, value).then(() => true),
+                            );
+                            if (ok) notify('Lead owner updated', `Assigned ${profile.fullName} to ${label}.`, 'info');
                           }}
                           className="h-7 px-2 text-xs bg-white border border-slate-200 rounded text-slate-700"
                         >
-                          {TEAM_MEMBERS.map((member) => (
-                            <option key={member} value={member}>
-                              {member}
+                          {assigneeOptions.map((option) => (
+                            <option key={option.value || 'unassigned'} value={option.value}>
+                              {option.label}
                             </option>
                           ))}
                         </select>
@@ -497,7 +535,12 @@ export const Leads: React.FC = () => {
         <ShieldAlert className="h-4 w-4 text-blue-600 mt-0.5 shrink-0" />
         <div>
           <span className="font-semibold text-slate-900">CRM Duplicate Prevention Active:</span>{' '}
-          Approving a lead for CRM transfer checks existing CRM records by Consolidated Profile ID, Name + Company, and Linked Social Handles. Try clicking <strong>Approve CRM</strong> on <strong>Vikramaditya Deshmukh</strong> to test duplicate detection against legacy CRM record <code className="font-mono text-slate-800">CRM-CHM-3988</code>.
+          Approving a lead for CRM transfer checks existing CRM records by Consolidated Profile ID, Name + Company, and Linked Social Handles.{' '}
+          {isLive ? (
+            <>Only reviewers, admins and owners can approve, and only for human-verified profiles.</>
+          ) : (
+            <>Try clicking <strong>Approve CRM</strong> on <strong>Vikramaditya Deshmukh</strong> to test duplicate detection against legacy CRM record <code className="font-mono text-slate-800">CRM-CHM-3988</code>.</>
+          )}
         </div>
       </div>
 

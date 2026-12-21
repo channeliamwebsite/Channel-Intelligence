@@ -42,6 +42,12 @@ export interface ProfessionalEvidence {
   confidence: number; // 0-100
   verificationStatus: VerificationStatus;
   origin: EvidenceOrigin;
+  /**
+   * Live data only: the immutable provenance stored in the database. `origin` above
+   * is the display value (shown as human_verified once a reviewer verified it, as
+   * in the demo); `recordedOrigin` keeps where the evidence actually came from.
+   */
+  recordedOrigin?: EvidenceOrigin;
   researchTimestamp: string;
 }
 
@@ -91,5 +97,6 @@ export interface PersonProfile {
   recommendedClassification: ProfessionalCategory;
   intelligenceSummary: ProfileIntelligenceSummary;
   researchNotes: ResearchNoteEntry[];
-  isDemoData: true;
+  /** true for demo seed records; false for records loaded from the live database. */
+  isDemoData: boolean;
 }

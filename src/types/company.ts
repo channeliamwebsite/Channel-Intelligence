@@ -31,5 +31,6 @@ export interface Company {
   businessRelevance: 'High' | 'Medium' | 'Low';
   leadershipEvidence: LeadershipEvidence[];
   researchHistory: CompanyResearchHistoryEntry[];
-  isDemoData: true;
+  /** true for demo seed records; false for records loaded from the live database. */
+  isDemoData: boolean;
 }

@@ -15,17 +15,19 @@ import { PersonProfile, ProfessionalCategory } from '../types';
 import {
   commentService,
   evidenceService,
-  personProfileService,
   socialIdentityService,
   verificationService,
 } from '../services';
+import { actions, isLive, useActionRunner } from '../services/actions';
 import { useRepositoryVersion } from '../hooks/useDemoStore';
 import { Avatar } from '../components/common/Avatar';
 import { IdentityMatchLabel, VerificationLabel } from '../components/common/StatusText';
 import { ThreeScoreStrip } from '../components/common/ScoreMetric';
 import { EmptyState } from '../components/common/TablePrimitives';
 import { useToast } from '../components/common/ToastProvider';
+import { usePermissions } from '../auth/usePermissions';
 import { formatDateTime } from '../utils/formatters';
+import { toSafeExternalUrl } from '../utils/url';
 
 const CATEGORIES: ProfessionalCategory[] = [
   'CEO',
@@ -53,6 +55,8 @@ const CATEGORIES: ProfessionalCategory[] = [
 export const VerificationQueue: React.FC = () => {
   const version = useRepositoryVersion();
   const { notify } = useToast();
+  const { guard } = usePermissions();
+  const { run } = useActionRunner();
 
   const [tab, setTab] = useState<'queue' | 'history'>('queue');
   const [editingProfile, setEditingProfile] = useState<PersonProfile | null>(null);
@@ -74,17 +78,21 @@ export const VerificationQueue: React.FC = () => {
     return verificationService.getHistory();
   }, [version]);
 
-  const handleAction = (
+  const handleAction = async (
     profile: PersonProfile,
     action: 'Approved' | 'Rejected' | 'Marked Uncertain' | 'Requested Research',
   ) => {
+    if (!guard('verify')) return;
     const note = reviewNotes[profile.id];
-    verificationService.reviewProfile(profile.id, action, note);
+    const ok = await run('Review not saved', () => actions.reviewProfile(profile.id, action, note).then(() => true));
+    if (!ok) return;
     setReviewNotes((prev) => ({ ...prev, [profile.id]: '' }));
     notify(
       `${action}: ${profile.fullName}`,
       action === 'Approved'
-        ? 'Marked Human Verified and synced to Qualified Leads.'
+        ? isLive
+          ? 'Marked Human Verified. Any lead for this profile is updated.'
+          : 'Marked Human Verified and synced to Qualified Leads.'
         : action === 'Requested Research'
           ? 'Enqueued in AI Research Queue for additional evidence.'
           : `Updated verification state and logged to Verification History.`,
@@ -102,15 +110,24 @@ export const VerificationQueue: React.FC = () => {
     });
   };
 
-  const handleSaveEdit = (e: React.FormEvent) => {
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    if (!guard('editProfile')) {
+      e.preventDefault();
+      return;
+    }
     e.preventDefault();
     if (!editingProfile) return;
-    personProfileService.updateProfile(editingProfile.id, {
-      designation: editForm.designation.trim() || 'Unknown',
-      companyName: editForm.companyName.trim() || 'Unknown',
-      professionalCategory: editForm.professionalCategory,
-      location: editForm.location.trim() || 'Unknown',
-    });
+    const ok = await run('Profile not saved', () =>
+      actions
+        .updateProfile(editingProfile.id, {
+          designation: editForm.designation.trim() || 'Unknown',
+          companyName: editForm.companyName.trim() || 'Unknown',
+          professionalCategory: editForm.professionalCategory,
+          location: editForm.location.trim() || 'Unknown',
+        })
+        .then(() => true),
+    );
+    if (!ok) return;
     notify('Profile updated', `Saved edits for ${editingProfile.fullName}.`, 'success');
     setEditingProfile(null);
   };
@@ -263,7 +280,7 @@ export const VerificationQueue: React.FC = () => {
                               <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-500">
                                 <span>{ev.sourceType}</span>
                                 <a
-                                  href={ev.evidenceUrl}
+                                  href={toSafeExternalUrl(ev.evidenceUrl)}
                                   target="_blank"
                                   rel="noreferrer"
                                   className="text-blue-600 hover:underline inline-flex items-center gap-1 truncate max-w-[200px]"

@@ -4,8 +4,10 @@ import { Building2, ExternalLink, MapPin, Search, Users } from 'lucide-react';
 import { Industry } from '../types';
 import { companyService } from '../services';
 import { useRepositoryVersion } from '../hooks/useDemoStore';
+import { isLive } from '../services/actions';
 import { Avatar } from '../components/common/Avatar';
 import { EmptyState } from '../components/common/TablePrimitives';
+import { toSafeExternalUrl } from '../utils/url';
 
 const INDUSTRIES: Array<Industry | 'All'> = [
   'All',
@@ -55,7 +57,7 @@ export const Companies: React.FC = () => {
           <div className="mt-1.5 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
             {companies.length}
           </div>
-          <div className="text-[11px] text-slate-500 mt-1">India &amp; MENA demo organizations</div>
+          <div className="text-[11px] text-slate-500 mt-1">{isLive ? 'Organizations in this workspace' : 'India & MENA demo organizations'}</div>
         </div>
         <div className="bg-white border border-slate-200 rounded-lg p-4">
           <div className="text-xs font-medium text-slate-500">Associated Professionals</div>
@@ -146,7 +148,7 @@ export const Companies: React.FC = () => {
                             {comp.name}
                           </Link>
                           <a
-                            href={comp.website}
+                            href={toSafeExternalUrl(comp.website)}
                             target="_blank"
                             rel="noreferrer"
                             className="text-[11px] text-slate-500 hover:text-blue-600 inline-flex items-center gap-1 mt-0.5"

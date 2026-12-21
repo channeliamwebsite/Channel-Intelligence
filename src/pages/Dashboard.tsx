@@ -26,6 +26,7 @@ import {
   verificationService,
 } from '../services';
 import { useRepositoryVersion } from '../hooks/useDemoStore';
+import { isLive } from '../services/actions';
 import { Avatar } from '../components/common/Avatar';
 import { PriorityLabel, VerificationLabel } from '../components/common/StatusText';
 import { formatRelativeTime } from '../utils/formatters';
@@ -97,13 +98,26 @@ export const Dashboard: React.FC = () => {
         time: formatRelativeTime(v.timestamp),
         route: `/profiles/${v.profileId}`,
       })),
-      {
-        id: 'act-companies',
-        title: `${companiesCount} India & MENA companies mapped`,
-        detail: 'Multiple leadership profiles linked across Malabar Cloud, Zayra Pay, and Crescent Dune Ventures.',
-        time: 'Demo Seed',
-        route: '/companies',
-      },
+      // Demo narrative only; live mode never shows text that is not derived from live records.
+      ...(isLive
+        ? [
+            {
+              id: 'act-companies',
+              title: `${companiesCount} companies mapped`,
+              detail: 'Organizations linked to profiles in this workspace.',
+              time: 'Workspace',
+              route: '/companies',
+            },
+          ]
+        : [
+            {
+              id: 'act-companies',
+              title: `${companiesCount} India & MENA companies mapped`,
+              detail: 'Multiple leadership profiles linked across Malabar Cloud, Zayra Pay, and Crescent Dune Ventures.',
+              time: 'Demo Seed',
+              route: '/companies',
+            },
+          ]),
     ];
     return feed.slice(0, 6);
   }, [version]);
@@ -118,7 +132,9 @@ export const Dashboard: React.FC = () => {
     {
       label: 'Unique Profiles',
       value: analytics.kpis.uniqueProfiles,
-      sub: 'Consolidated person profiles (55 social identities)',
+      sub: isLive
+        ? 'Consolidated person profiles'
+        : 'Consolidated person profiles (55 social identities)',
       to: '/profiles',
     },
     {
@@ -150,7 +166,9 @@ export const Dashboard: React.FC = () => {
             Audience Intelligence Overview
           </h2>
           <p className="text-xs text-slate-500 mt-1">
-            Demonstration dataset · India &amp; MENA business ecosystem · All metrics dynamically reflect workspace edits.
+            {isLive
+              ? 'Live workspace data · All metrics reflect the records in this workspace.'
+              : 'Demonstration dataset · India & MENA business ecosystem · All metrics dynamically reflect workspace edits.'}
           </p>
         </div>
 
@@ -201,7 +219,7 @@ export const Dashboard: React.FC = () => {
           >
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-slate-500">{card.label}</span>
-              <span className="text-[10px] font-medium text-slate-400">Demo</span>
+              {!isLive && <span className="text-[10px] font-medium text-slate-400">Demo</span>}
             </div>
             <div className="mt-2 font-mono text-2xl font-semibold text-slate-900 tabular-nums tracking-tight">
               {card.value.toLocaleString()}
@@ -218,7 +236,9 @@ export const Dashboard: React.FC = () => {
             <div>
               <h3 className="text-sm font-semibold text-slate-900">Comment Collection Trend</h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Daily collected comments vs business-relevant interactions (Demo data)
+                {isLive
+                  ? 'Daily collected comments vs business-relevant interactions'
+                  : 'Daily collected comments vs business-relevant interactions (Demo data)'}
               </p>
             </div>
             <Link

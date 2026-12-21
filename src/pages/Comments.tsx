@@ -24,6 +24,7 @@ import {
 } from '../services';
 import { CommentSortField } from '../services/commentService';
 import { useRepositoryVersion } from '../hooks/useDemoStore';
+import { actions, isLive, useActionRunner } from '../services/actions';
 import { Avatar } from '../components/common/Avatar';
 import { IdentityMatchLabel, IntentLabel } from '../components/common/StatusText';
 import { ScoreCell } from '../components/common/ScoreMetric';
@@ -51,6 +52,7 @@ export const Comments: React.FC = () => {
   const version = useRepositoryVersion();
   const [searchParams, setSearchParams] = useSearchParams();
   const { notify } = useToast();
+  const { run: runExport } = useActionRunner();
 
   const [search, setSearch] = useState('');
   const [platform, setPlatform] = useState<Platform | 'All'>('All');
@@ -187,7 +189,7 @@ export const Comments: React.FC = () => {
     setPage(1);
   };
 
-  const handleExportCsv = () => {
+  const handleExportCsv = async () => {
     const allFiltered = commentService.query(
       {
         search,
@@ -229,6 +231,11 @@ export const Comments: React.FC = () => {
       };
     });
 
+    // Live mode: the export is recorded in the audit log before the file is produced.
+    const logged = await runExport('Export not recorded', () =>
+      actions.logExport('comments', rows.length).then(() => true),
+    );
+    if (!logged) return;
     exportToCsv(
       'channeliam-comment-intelligence.csv',
       [
@@ -294,7 +301,7 @@ export const Comments: React.FC = () => {
           <div className="mt-1.5 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
             {metrics.totalComments}
           </div>
-          <div className="text-[11px] text-slate-500 mt-1">Comments &amp; replies (Demo seed)</div>
+          <div className="text-[11px] text-slate-500 mt-1">{isLive ? 'Comments & replies' : 'Comments & replies (Demo seed)'}</div>
         </div>
         <div className="bg-white border border-slate-200 rounded-lg p-4">
           <div className="text-xs font-medium text-slate-500">Business Relevant</div>

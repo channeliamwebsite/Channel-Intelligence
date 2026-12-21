@@ -8,9 +8,11 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Check,
   Cpu,
   Database,
   LayoutDashboard,
+  LogOut,
   Menu,
   MessageSquareText,
   Plug,
@@ -23,6 +25,9 @@ import {
   X,
 } from 'lucide-react';
 import { CURRENT_ANALYST } from '../../data/demoAssets';
+import { RouteBoundary } from '../common/RouteBoundary';
+import { DataGate } from '../../backend/DataGate';
+import { actions, isLive, useActionRunner } from '../../services/actions';
 import {
   analyticsService,
   personProfileService,
@@ -33,6 +38,9 @@ import { useRepositoryVersion } from '../../hooks/useDemoStore';
 import { formatRelativeTime } from '../../utils/formatters';
 import { Avatar } from '../common/Avatar';
 import { useToast } from '../common/ToastProvider';
+import { useAuth } from '../../auth/AuthProvider';
+import { usePermissions } from '../../auth/usePermissions';
+import { ROLE_LABELS } from '../../auth/permissions';
 
 interface NavGroup {
   label: string;
@@ -63,6 +71,20 @@ export const AppShell: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const { notify } = useToast();
+  const auth = useAuth();
+  const { can, guard } = usePermissions();
+  const { run } = useActionRunner();
+  const authOn = auth.status !== 'disabled';
+  // Demo mode keeps the demo analyst; auth mode shows the signed-in user.
+  const identity = authOn
+    ? {
+        name: auth.displayName,
+        avatar: undefined as string | undefined,
+        role: auth.role ? ROLE_LABELS[auth.role] : '',
+        email: auth.email,
+        subtitle: auth.role ? ROLE_LABELS[auth.role] : '',
+      }
+    : { ...CURRENT_ANALYST, subtitle: 'Intelligence Desk' };
 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -202,7 +224,8 @@ export const AppShell: React.FC = () => {
   }, [location.pathname]);
 
   const handleResetDemo = () => {
-    workspaceService.resetDemoData();
+    if (!guard('resetDemo')) return;
+    actions.resetDemoData();
     setWorkspaceOpen(false);
     notify(
       'Demonstration dataset restored',
@@ -309,10 +332,10 @@ export const AppShell: React.FC = () => {
       {(!collapsed || isMobile) && (
         <div className="px-4 py-3 border-t border-slate-200 bg-slate-50/70">
           <div className="text-[11px] font-semibold text-slate-700">
-            Demonstration Environment
+            {isLive ? 'Live Workspace' : 'Demonstration Environment'}
           </div>
           <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-            India &amp; MENA demo data · Backend integration pending
+            {isLive ? 'Supabase data · Changes are saved for your team' : 'India & MENA demo data · Backend integration pending'}
           </p>
         </div>
       )}
@@ -530,7 +553,9 @@ export const AppShell: React.FC = () => {
                 onClick={() => setWorkspaceOpen((o) => !o)}
                 className="h-9 px-3 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
               >
-                <span className="max-w-[175px] truncate">{settings.workspaceName}</span>
+                <span className="max-w-[175px] truncate">
+                  {authOn ? auth.activeWorkspace?.name ?? settings.workspaceName : settings.workspaceName}
+                </span>
                 <ChevronDown className="h-3.5 w-3.5 text-slate-400 shrink-0" />
               </button>
               {workspaceOpen && (
@@ -538,8 +563,39 @@ export const AppShell: React.FC = () => {
                   <div className="text-xs font-semibold text-slate-900">
                     Active Workspace
                   </div>
+                  {authOn && auth.memberships.length > 0 && (
+                    <div className="mt-2 space-y-0.5" role="listbox" aria-label="Your workspaces">
+                      {auth.memberships.map((m) => {
+                        const active = m.workspace_id === auth.activeWorkspace?.workspace_id;
+                        return (
+                          <button
+                            key={m.workspace_id}
+                            type="button"
+                            role="option"
+                            aria-selected={active}
+                            onClick={() => {
+                              auth.selectWorkspace(m.workspace_id);
+                              setWorkspaceOpen(false);
+                              if (!active) notify('Workspace switched', `${m.name} · ${ROLE_LABELS[m.role]}`, 'info');
+                            }}
+                            className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded text-left text-xs transition-colors ${
+                              active ? 'bg-blue-50 text-blue-700' : 'text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            <span className="truncate">{m.name}</span>
+                            <span className="flex items-center gap-1.5 shrink-0 text-[11px] text-slate-500">
+                              {ROLE_LABELS[m.role]}
+                              {active && <Check className="h-3.5 w-3.5 text-blue-600" />}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                   <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
-                    {settings.regionFocus}. Edits persist locally in your browser; live Supabase backend connects in Phase 2.
+                    {isLive
+                      ? `${settings.regionFocus || 'Live workspace'}. Data is loaded from the workspace database; changes are saved for your whole team.`
+                      : `${settings.regionFocus}. Edits persist locally in your browser; live Supabase backend connects in Phase 2.`}
                   </p>
                   <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
                     <button
@@ -552,14 +608,18 @@ export const AppShell: React.FC = () => {
                     >
                       Workspace Settings
                     </button>
+                    {!isLive && (
                     <button
                       type="button"
                       onClick={handleResetDemo}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700 transition-colors whitespace-nowrap"
+                      disabled={!can('resetDemo')}
+                      title={can('resetDemo') ? undefined : 'Owners and admins only'}
+                      className="disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700 transition-colors whitespace-nowrap"
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
                       Reset Demo Data
                     </button>
+                    )}
                   </div>
                 </div>
               )}
@@ -590,7 +650,7 @@ export const AppShell: React.FC = () => {
                     {unreadCount > 0 && (
                       <button
                         type="button"
-                        onClick={() => workspaceService.markAllNotificationsRead()}
+                        onClick={() => void run('Notifications not updated', () => actions.markAllNotificationsRead())}
                         className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-600 hover:text-blue-700"
                       >
                         <CheckCheck className="h-3.5 w-3.5" />
@@ -599,12 +659,15 @@ export const AppShell: React.FC = () => {
                     )}
                   </div>
                   <div className="divide-y divide-slate-100 max-h-80 overflow-y-auto">
+                    {notifications.length === 0 && (
+                      <div className="px-4 py-6 text-center text-xs text-slate-500">No notifications yet.</div>
+                    )}
                     {notifications.map((n) => (
                       <button
                         key={n.id}
                         type="button"
                         onClick={() => {
-                          workspaceService.markNotificationRead(n.id);
+                          if (!n.read) void run('Notification not updated', () => actions.markNotificationRead(n.id));
                           setNotifOpen(false);
                           navigate(n.targetRoute);
                         }}
@@ -637,24 +700,27 @@ export const AppShell: React.FC = () => {
                 onClick={() => setProfileMenuOpen((o) => !o)}
                 className="flex items-center gap-2 pl-1 pr-2 py-1 rounded-md hover:bg-slate-50 border border-transparent hover:border-slate-200 transition-colors"
               >
-                <Avatar name={CURRENT_ANALYST.name} src={CURRENT_ANALYST.avatar} size="sm" />
+                <Avatar name={identity.name} src={identity.avatar} size="sm" />
                 <div className="hidden xl:block text-left leading-tight">
                   <div className="text-xs font-semibold text-slate-900 whitespace-nowrap">
-                    {CURRENT_ANALYST.name}
+                    {identity.name}
                   </div>
                   <div className="text-[11px] text-slate-500 whitespace-nowrap">
-                    Intelligence Desk
+                    {identity.subtitle}
                   </div>
                 </div>
               </button>
               {profileMenuOpen && (
                 <div className="absolute right-0 mt-1.5 w-60 bg-white border border-slate-200 rounded-lg shadow-lg p-3 z-50">
                   <div className="text-xs font-semibold text-slate-900">
-                    {CURRENT_ANALYST.name}
+                    {identity.name}
                   </div>
-                  <div className="text-[11px] text-slate-500">{CURRENT_ANALYST.role}</div>
+                  <div className="text-[11px] text-slate-500">
+                    {identity.role}
+                    {authOn && auth.activeWorkspace ? ` · ${auth.activeWorkspace.name}` : ''}
+                  </div>
                   <div className="text-[11px] text-slate-400 font-mono mt-1 truncate">
-                    {CURRENT_ANALYST.email}
+                    {identity.email}
                   </div>
                   <div className="mt-3 pt-2.5 border-t border-slate-100 space-y-1">
                     <button
@@ -677,6 +743,19 @@ export const AppShell: React.FC = () => {
                     >
                       Workspace Preferences
                     </button>
+                    {authOn && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProfileMenuOpen(false);
+                          void auth.signOut().then(() => navigate('/login', { replace: true }));
+                        }}
+                        className="w-full text-left px-2 py-1.5 rounded text-xs text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5"
+                      >
+                        <LogOut className="h-3.5 w-3.5" />
+                        Sign out
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
@@ -686,7 +765,11 @@ export const AppShell: React.FC = () => {
 
         {/* Active Page Canvas */}
         <main className="flex-1 p-4 lg:p-6 max-w-[1600px] w-full mx-auto">
-          <Outlet />
+          <RouteBoundary resetKey={location.pathname}>
+            <DataGate>
+              <Outlet />
+            </DataGate>
+          </RouteBoundary>
         </main>
       </div>
     </div>

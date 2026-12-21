@@ -12,6 +12,8 @@ import {
   SortParams,
 } from '../types';
 import { demoRepository } from './demoRepository';
+import { createId } from '../utils/ids';
+import { requireSafeExternalUrl } from '../utils/url';
 
 export interface CommentFilterParams {
   search?: string;
@@ -130,7 +132,7 @@ export const commentService: ICommentService = {
   query(filters, pagination, sort) {
     const state = demoRepository.getState();
     const q = (filters.search ?? '').trim().toLowerCase();
-    const now = new Date('2026-12-16T18:55:00Z').getTime();
+    const now = Date.now();
 
     const filtered = state.comments.filter((c) => {
       if (filters.socialIdentityId && c.socialIdentityId !== filters.socialIdentityId) {
@@ -266,12 +268,13 @@ export const contentSourceService: IContentSourceService = {
   },
 
   addSource(payload) {
+    const safeUrl = requireSafeExternalUrl(payload.url);
     const now = new Date().toISOString();
     const created: ContentSource = {
-      id: `src-${Date.now()}`,
+      id: createId('src'),
       platform: payload.platform,
       title: payload.title.trim(),
-      url: payload.url.trim(),
+      url: safeUrl,
       sourceType: payload.sourceType,
       externalContentId: payload.externalContentId.trim(),
       accountName: payload.accountName.trim(),
@@ -287,11 +290,13 @@ export const contentSourceService: IContentSourceService = {
   },
 
   updateSource(id, updates) {
+    const safeUpdates =
+      updates.url !== undefined ? { ...updates, url: requireSafeExternalUrl(updates.url) } : updates;
     let result: ContentSource | undefined;
     demoRepository.update((draft) => {
       const target = draft.contentSources.find((s) => s.id === id);
       if (!target) return;
-      Object.assign(target, updates);
+      Object.assign(target, safeUpdates);
       result = { ...target };
     });
     return result;

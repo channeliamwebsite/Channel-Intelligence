@@ -47,7 +47,7 @@ export const analyticsService = {
     const state = demoRepository.getState();
     const platform = filters?.platform ?? 'All';
     const dateRange = filters?.dateRange ?? 'All';
-    const now = new Date('2026-12-16T18:55:00Z').getTime();
+    const now = Date.now();
 
     const filteredComments = state.comments.filter((c) => {
       if (platform !== 'All' && c.platform !== platform) return false;

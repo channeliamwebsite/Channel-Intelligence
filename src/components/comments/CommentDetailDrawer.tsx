@@ -28,7 +28,10 @@ import {
 } from '../common/StatusText';
 import { ThreeScoreStrip } from '../common/ScoreMetric';
 import { useToast } from '../common/ToastProvider';
+import { usePermissions } from '../../auth/usePermissions';
+import { actions, useActionRunner } from '../../services/actions';
 import { formatDateTime } from '../../utils/formatters';
+import { toSafeExternalUrl } from '../../utils/url';
 
 interface CommentDetailDrawerProps {
   comment: Comment | null;
@@ -44,6 +47,8 @@ export const CommentDetailDrawer: React.FC<CommentDetailDrawerProps> = ({
   onFilterRelated,
 }) => {
   const { notify } = useToast();
+  const { guard } = usePermissions();
+  const { run } = useActionRunner();
 
   if (!comment) return null;
 
@@ -59,8 +64,12 @@ export const CommentDetailDrawer: React.FC<CommentDetailDrawerProps> = ({
   const relatedComments = commentService.getRelatedComments(comment.id);
   const existingLead = profile ? leadService.getByProfileId(profile.id) : undefined;
 
-  const handleToggleRelevant = (relevant: boolean) => {
-    commentService.setRelevance(comment.id, relevant);
+  const handleToggleRelevant = async (relevant: boolean) => {
+    if (!guard('markCommentRelevance')) return;
+    const ok = await run('Relevance not changed', () =>
+      actions.setCommentRelevance(comment.id, relevant).then(() => true),
+    );
+    if (!ok) return;
     notify(
       relevant ? 'Comment marked business relevant' : 'Comment marked irrelevant',
       relevant
@@ -70,7 +79,8 @@ export const CommentDetailDrawer: React.FC<CommentDetailDrawerProps> = ({
     );
   };
 
-  const handleAddToLeads = () => {
+  const handleAddToLeads = async () => {
+    if (!guard('manageLeads')) return;
     if (!profile) {
       notify(
         'Identity not yet linked to a profile',
@@ -79,10 +89,11 @@ export const CommentDetailDrawer: React.FC<CommentDetailDrawerProps> = ({
       );
       return;
     }
-    const { created } = leadService.createOrGetLeadFromProfile(
-      profile.id,
-      comment.suggestedOpportunity,
+    const res = await run('Could not add to leads', () =>
+      actions.createOrGetLead(profile.id, comment.suggestedOpportunity),
     );
+    if (!res) return;
+    const { created } = res;
     notify(
       created ? 'Added to Qualified Leads' : 'Already in Qualified Leads',
       `${profile.fullName} · ${comment.suggestedOpportunity}`,
@@ -90,14 +101,20 @@ export const CommentDetailDrawer: React.FC<CommentDetailDrawerProps> = ({
     );
   };
 
-  const handleManualLinkCandidate = () => {
+  const handleManualLinkCandidate = async () => {
+    if (!guard('linkIdentity')) return;
     if (!identity || !candidateProfile) return;
-    socialIdentityService.linkIdentityToProfile(
-      identity.id,
-      candidateProfile.id,
-      'Manually linked',
-      'Manually linked from Comment Intelligence drawer after analyst check.',
+    const ok = await run('Identity not linked', () =>
+      actions
+        .linkIdentity(
+          identity.id,
+          candidateProfile.id,
+          'Manually linked',
+          'Manually linked from Comment Intelligence drawer after analyst check.',
+        )
+        .then(() => true),
     );
+    if (!ok) return;
     notify(
       'Social identity manually linked',
       `${identity.username} (${identity.platform}) linked to ${candidateProfile.fullName}.`,
@@ -196,7 +213,7 @@ export const CommentDetailDrawer: React.FC<CommentDetailDrawerProps> = ({
                 <div className="mt-2.5 flex items-center justify-between text-[11px] text-slate-500">
                   <span>Platform: {identity.platform}</span>
                   <a
-                    href={identity.publicProfileUrl}
+                    href={toSafeExternalUrl(identity.publicProfileUrl)}
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex items-center gap-1 text-blue-600 hover:underline"

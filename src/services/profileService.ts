@@ -12,6 +12,8 @@ import {
   VerificationStatus,
 } from '../types';
 import { demoRepository } from './demoRepository';
+import { createId } from '../utils/ids';
+import { toSafeExternalUrl } from '../utils/url';
 import { CURRENT_ANALYST } from '../data/demoAssets';
 
 export interface ProfileFilterParams {
@@ -243,6 +245,9 @@ export const personProfileService: IPersonProfileService = {
   },
 
   updateProfile(id, updates) {
+    if (updates.website !== undefined) {
+      updates = { ...updates, website: toSafeExternalUrl(updates.website) };
+    }
     let result: PersonProfile | undefined;
     demoRepository.update((draft) => {
       const profile = draft.profiles.find((p) => p.id === id);
@@ -251,7 +256,7 @@ export const personProfileService: IPersonProfileService = {
 
       // Log edit in verification history
       draft.verificationHistory.unshift({
-        id: `vl-${Date.now()}`,
+        id: createId('vl'),
         profileId: profile.id,
         profileName: profile.fullName,
         action: 'Edited',
@@ -268,25 +273,26 @@ export const personProfileService: IPersonProfileService = {
   },
 
   addResearchNote(profileId, note, url) {
+    const safeUrl = toSafeExternalUrl(url);
     demoRepository.update((draft) => {
       const profile = draft.profiles.find((p) => p.id === profileId);
       if (!profile) return;
       const now = new Date().toISOString();
       profile.researchNotes.unshift({
-        id: `rn-${Date.now()}`,
-        url: url?.trim() || undefined,
+        id: createId('rn'),
+        url: safeUrl,
         note: note.trim(),
         addedBy: CURRENT_ANALYST.name,
         createdAt: now,
       });
 
-      if (url?.trim()) {
+      if (safeUrl) {
         draft.evidence.unshift({
-          id: `ev-${Date.now()}`,
+          id: createId('ev'),
           profileId,
           attributeName: 'Analyst Research Reference',
           extractedValue: note.trim().slice(0, 72),
-          evidenceUrl: url.trim(),
+          evidenceUrl: safeUrl,
           sourceType: 'User-supplied URLs',
           extractedDescription: note.trim(),
           confidence: 85,
@@ -311,7 +317,7 @@ export const personProfileService: IPersonProfileService = {
         !profile.companyName.startsWith('Not Applicable');
 
       created = {
-        id: `ev-sim-${Date.now()}`,
+        id: createId('ev-sim'),
         profileId,
         attributeName: hasKnownCompany ? 'Public Leadership Cross-Check' : 'Public Social Bio Scan',
         extractedValue: hasKnownCompany
@@ -352,7 +358,7 @@ export const personProfileService: IPersonProfileService = {
         existingJob.evidenceExtractedCount += 1;
         existingJob.updatedAt = now;
         existingJob.history.unshift({
-          id: `rh-${Date.now()}`,
+          id: createId('rh'),
           timestamp: now,
           stage: 'Verification queue',
           status: existingJob.status,
@@ -381,11 +387,11 @@ export const evidenceService: IEvidenceService = {
   addEvidence(profileId, payload) {
     const now = new Date().toISOString();
     const record: ProfessionalEvidence = {
-      id: `ev-${Date.now()}`,
+      id: createId('ev'),
       profileId,
       attributeName: payload.attributeName,
       extractedValue: payload.extractedValue,
-      evidenceUrl: payload.evidenceUrl,
+      evidenceUrl: toSafeExternalUrl(payload.evidenceUrl) ?? '',
       sourceType: payload.sourceType,
       extractedDescription: payload.extractedDescription,
       confidence: payload.confidence,
@@ -448,8 +454,7 @@ export const verificationService: IVerificationService = {
         next = 'human_verified';
         profile.verifiedBy = CURRENT_ANALYST.name;
         profile.verifiedAt = now;
-        profile.evidenceConfidence = Math.min(99, Math.max(profile.evidenceConfidence, 92));
-        // Mark associated evidence as human_verified
+                // Mark associated evidence as human_verified
         draft.evidence.forEach((ev) => {
           if (ev.profileId === profileId && ev.verificationStatus === 'awaiting_review') {
             ev.verificationStatus = 'human_verified';
@@ -485,7 +490,7 @@ export const verificationService: IVerificationService = {
           existingJob.currentStage = 'Profile research';
           existingJob.updatedAt = now;
           existingJob.history.unshift({
-            id: `rh-${Date.now()}`,
+            id: createId('rh'),
             timestamp: now,
             stage: 'Profile research',
             status: 'Research pending',
@@ -495,10 +500,10 @@ export const verificationService: IVerificationService = {
           const identity = draft.socialIdentities.find((i) => i.personProfileId === profileId);
           const comment = draft.comments.find((c) => c.commenterId === profileId);
           draft.researchJobs.unshift({
-            id: `rj-${Date.now()}`,
+            id: createId('rj'),
             profileId,
-            socialIdentityId: identity?.id ?? 'sid-01',
-            triggerCommentId: comment?.id ?? 'cmt-001',
+            socialIdentityId: identity?.id ?? null,
+            triggerCommentId: comment?.id ?? null,
             status: 'Research pending',
             currentStage: 'Profile research',
             businessRelevancePassed: true,
@@ -509,7 +514,7 @@ export const verificationService: IVerificationService = {
             updatedAt: now,
             history: [
               {
-                id: `rh-${Date.now()}`,
+                id: createId('rh'),
                 timestamp: now,
                 stage: 'Profile research',
                 status: 'Research pending',
@@ -523,7 +528,7 @@ export const verificationService: IVerificationService = {
       profile.verificationStatus = next;
 
       draft.verificationHistory.unshift({
-        id: `vl-${Date.now()}`,
+        id: createId('vl'),
         profileId: profile.id,
         profileName: profile.fullName,
         action,
@@ -537,7 +542,7 @@ export const verificationService: IVerificationService = {
       });
 
       draft.notifications.unshift({
-        id: `notif-${Date.now()}`,
+        id: createId('notif'),
         title: `Profile ${action.toLowerCase()}: ${profile.fullName}`,
         description: `Verification status updated to ${next.replace('_', ' ')} by ${CURRENT_ANALYST.name}.`,
         category: 'verification',

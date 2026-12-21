@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 import {
   Check,
   Database,
@@ -10,8 +10,13 @@ import {
 import { CURRENT_ANALYST, TEAM_MEMBERS } from '../data/demoAssets';
 import { workspaceService, WorkspaceSettings } from '../services';
 import { useRepositoryVersion } from '../hooks/useDemoStore';
+import { actions, isLive, useActionRunner } from '../services/actions';
+
+// Live mode only; lazy so demo builds never load the Supabase client.
+const LiveTeamPanel = lazy(() => import('../components/settings/LiveTeamPanel'));
 import { Avatar } from '../components/common/Avatar';
 import { useToast } from '../components/common/ToastProvider';
+import { usePermissions } from '../auth/usePermissions';
 
 const BACKEND_SERVICES_READY = [
   'socialIdentityService (Cross-platform account separation & manual linking)',
@@ -27,6 +32,8 @@ const BACKEND_SERVICES_READY = [
 export const Settings: React.FC = () => {
   const version = useRepositoryVersion();
   const { notify } = useToast();
+  const { guard } = usePermissions();
+  const { run, pending } = useActionRunner();
 
   const [form, setForm] = useState<WorkspaceSettings>(() => workspaceService.getSettings());
   const [confirmReset, setConfirmReset] = useState(false);
@@ -35,16 +42,27 @@ export const Settings: React.FC = () => {
     setForm(workspaceService.getSettings());
   }, [version]);
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
+    if (!guard('manageSettings')) {
+      e.preventDefault();
+      return;
+    }
     e.preventDefault();
-    workspaceService.updateSettings(form);
-    notify('Workspace governance settings saved locally.', 'success');
+    const current = workspaceService.getSettings();
+    const ok = await run('Settings not saved', () => actions.updateSettings(current, form).then(() => true));
+    if (!ok) return;
+    notify(
+      isLive ? 'Workspace governance settings saved.' : 'Workspace governance settings saved locally.',
+      undefined,
+      'success',
+    );
   };
 
   const handleResetDemo = () => {
-    workspaceService.resetDemoData();
+    if (!guard('resetDemo')) return;
+    actions.resetDemoData();
     setConfirmReset(false);
-    notify('Demonstration dataset restored to initial India & MENA seed state.', 'info');
+    notify('Demonstration dataset restored to initial India & MENA seed state.', undefined, 'info');
   };
 
   return (
@@ -275,7 +293,8 @@ export const Settings: React.FC = () => {
           <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50/50 flex justify-end">
             <button
               type="submit"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-blue-600 hover:bg-blue-700 text-xs font-medium text-white transition-colors"
+              disabled={pending}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-xs font-medium text-white transition-colors"
             >
               <Check className="h-3.5 w-3.5" />
               Save Settings
@@ -299,6 +318,11 @@ export const Settings: React.FC = () => {
               </p>
             </div>
           </div>
+          {isLive ? (
+            <Suspense fallback={<div className="px-5 py-4 text-xs text-slate-500">Loading team…</div>}>
+              <LiveTeamPanel />
+            </Suspense>
+          ) : (
           <div className="divide-y divide-slate-100">
             {TEAM_MEMBERS.map((member) => {
               const isCurrent = member === CURRENT_ANALYST.name;
@@ -329,6 +353,7 @@ export const Settings: React.FC = () => {
               );
             })}
           </div>
+          )}
         </section>
 
         {/* Backend Cutover Readiness */}
@@ -340,7 +365,9 @@ export const Settings: React.FC = () => {
                 Phase 2 Backend Cutover Readiness
               </h2>
               <p className="text-xs text-slate-500">
-                Typed frontend service interfaces ready for Supabase PostgreSQL binding.
+                {isLive
+                  ? 'Service interfaces bound to the live Supabase workspace.'
+                  : 'Typed frontend service interfaces ready for Supabase PostgreSQL binding.'}
               </p>
             </div>
           </div>
@@ -361,7 +388,8 @@ export const Settings: React.FC = () => {
         </section>
       </div>
 
-      {/* Reset Demo Data Control */}
+      {/* Reset Demo Data Control (demo mode only: live data is never reset from the browser) */}
+      {!isLive && (
       <section className="bg-white border border-slate-200 rounded-lg p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-sm font-semibold text-slate-900">Reset Demonstration Data</h2>
@@ -403,6 +431,7 @@ export const Settings: React.FC = () => {
           )}
         </div>
       </section>
+      )}
     </div>
   );
 };
