@@ -4,6 +4,11 @@ import { useAuth } from '../../auth/AuthProvider';
 import { safeNextPath } from '../../auth/backend';
 import { AuthLayout, Field, Notice, PrimaryButton, SecondaryButton } from './AuthLayout';
 
+// Google sign-in is not part of this deployment (not configured in Supabase).
+// The button and its "or" divider stay hidden unless this is switched on together
+// with the Google provider. Email/password and magic links are unaffected.
+const GOOGLE_SIGN_IN_ENABLED = false;
+
 const GoogleMark = () => (
   <svg viewBox="0 0 18 18" className="h-3.5 w-3.5" aria-hidden="true">
     <path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z" />
@@ -72,20 +77,24 @@ export const Login: React.FC = () => {
         {(error || loadError) && <Notice tone="error">{error ?? loadError}</Notice>}
         {info && <Notice tone="success">{info}</Notice>}
 
-        <SecondaryButton
-          type="button"
-          disabled={!backend || busy !== null}
-          onClick={() => backend && void run('google', () => backend.signInWithGoogle(callback))}
-        >
-          <GoogleMark />
-          {busy === 'google' ? 'Redirecting to Google…' : 'Continue with Google'}
-        </SecondaryButton>
+        {GOOGLE_SIGN_IN_ENABLED && (
+          <>
+            <SecondaryButton
+              type="button"
+              disabled={!backend || busy !== null}
+              onClick={() => backend && void run('google', () => backend.signInWithGoogle(callback))}
+            >
+              <GoogleMark />
+              {busy === 'google' ? 'Redirecting to Google…' : 'Continue with Google'}
+            </SecondaryButton>
 
-        <div className="flex items-center gap-3 text-[11px] text-slate-400">
-          <div className="h-px flex-1 bg-slate-200" />
-          or
-          <div className="h-px flex-1 bg-slate-200" />
-        </div>
+            <div className="flex items-center gap-3 text-[11px] text-slate-400">
+              <div className="h-px flex-1 bg-slate-200" />
+              or
+              <div className="h-px flex-1 bg-slate-200" />
+            </div>
+          </>
+        )}
 
         <form onSubmit={onPassword} className="space-y-3">
           <Field
