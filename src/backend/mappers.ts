@@ -431,9 +431,16 @@ const CATALOG_PROVIDER: Record<string, IntegrationRow['provider'] | 'backend' | 
   'int-supabase': 'backend',
 };
 
+/** Catalog notes written for the demo build, reworded for live workspaces. */
+const LIVE_PHASE_NOTE: Record<string, string | undefined> = {
+  'int-youtube': 'Comments are collected only after the backend ingestion worker is connected.',
+  'int-supabase': 'Access is limited to workspace members by Row-Level Security.',
+};
+
 export function mapIntegrations(catalog: IntegrationItem[], rows: IntegrationRow[]): IntegrationItem[] {
   const byProvider = new Map(rows.map((r) => [r.provider, r]));
-  return catalog.map((item) => {
+  return catalog.map((entry) => {
+    const item = { ...entry, phaseNote: LIVE_PHASE_NOTE[entry.id] ?? entry.phaseNote };
     const provider = CATALOG_PROVIDER[item.id];
     if (provider === 'backend') {
       return { ...item, status: 'Connected', configurationStatus: 'Live workspace data (Supabase)', lastSyncedAt: null };

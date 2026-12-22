@@ -59,9 +59,9 @@
       // Configure one of the supported pooler modes: `transaction`, `session`.
       "pool_mode": "transaction",
       // How many server connections to allow per user/database pair.
-      "default_pool_size": 20,
+      "default_pool_size": 15, // matches the hosted project (2026-12-21)
       // Maximum number of client connections allowed.
-      "max_client_conn": 100
+      "max_client_conn": 200 // matches the hosted project (2026-12-21)
     },
 
     // "vault": {
@@ -189,11 +189,27 @@
     "enabled": true,
     // The base URL of your website. Used as an allow-list for redirects and for constructing URLs used
     // in emails.
-    "site_url": "http://localhost:3000", // TEMPORARY: replace with the production app address once it exists
+    "site_url": "https://channel-intelligence-ten.vercel.app", // production (Vercel)
     // The public URL that Auth serves on. Defaults to the API external URL with `/auth/v1` appended.
     // "external_url": "",
     // A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
-    "additional_redirect_urls": ["http://localhost:3000", "http://127.0.0.1:3000"],
+    // The app sends <origin>/auth/callback (password reset, confirmation resend) and
+    // <origin>/auth/callback?next=<page> (sign-in link). Only those two paths are allowed, per origin.
+    // In patterns `?` matches one character (here the literal "?") and `**` any characters.
+    // Per-deployment preview URLs are deliberately not allowed: test previews on the branch address.
+    "additional_redirect_urls": [
+      // Production
+      "https://channel-intelligence-ten.vercel.app/auth/callback",
+      "https://channel-intelligence-ten.vercel.app/auth/callback?next=**",
+      // Preview: the supabase-integration branch address
+      "https://channel-intelligence-git-supabase-d0d694-channeliamwebsite-1404.vercel.app/auth/callback",
+      "https://channel-intelligence-git-supabase-d0d694-channeliamwebsite-1404.vercel.app/auth/callback?next=**",
+      // Local development (vite dev server on port 3000)
+      "http://localhost:3000/auth/callback",
+      "http://localhost:3000/auth/callback?next=**",
+      "http://127.0.0.1:3000/auth/callback",
+      "http://127.0.0.1:3000/auth/callback?next=**"
+    ],
     // How long tokens are valid for, in seconds. Defaults to 3600 (1 hour), maximum 604,800 (1 week).
     "jwt_expiry": 3600,
     // JWT issuer URL. If not set, defaults to auth.external_url.

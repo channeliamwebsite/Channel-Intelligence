@@ -71,8 +71,9 @@ export const Settings: React.FC = () => {
       <div>
         <h1 className="text-xl font-semibold text-slate-900 tracking-tight">Settings</h1>
         <p className="text-sm text-slate-500 mt-0.5">
-          Configure workspace governance thresholds, verification safeguards, team access overview,
-          and local demonstration data reset controls.
+          {isLive
+            ? 'Configure workspace governance thresholds, verification safeguards, and team access.'
+            : 'Configure workspace governance thresholds, verification safeguards, team access overview, and local demonstration data reset controls.'}
         </p>
       </div>
 
@@ -381,8 +382,9 @@ export const Settings: React.FC = () => {
               ))}
             </ul>
             <p className="text-[11px] text-slate-500 pt-2 border-t border-slate-100 leading-relaxed">
-              UI components communicate exclusively through service modules, keeping local
-              demonstration persistence isolated for seamless Phase 2 replacement.
+              {isLive
+                ? 'UI components communicate exclusively through service modules. Changes are saved to the workspace database.'
+                : 'UI components communicate exclusively through service modules, keeping local demonstration persistence isolated for seamless Phase 2 replacement.'}
             </p>
           </div>
         </section>

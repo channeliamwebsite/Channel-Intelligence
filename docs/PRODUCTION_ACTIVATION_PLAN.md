@@ -1,6 +1,6 @@
 # Production Activation Plan: switching the live app to Supabase
 
-_Date: 2026-12-21. Status: **plan for approval. Nothing in it has been done.**_
+_Date: 2026-12-21. Status: **in progress.** B1 is done (PRs #1 and #2 merged); B2 is settled (addresses below); B4 is done in code (Google button hidden). Phase 1 redirect settings were **pushed on 2026-12-21** (see below). **No Vercel variables are set.**_
 
 Related documents: [FRONTEND_SUPABASE_INTEGRATION_REPORT.md](FRONTEND_SUPABASE_INTEGRATION_REPORT.md) (what was built and tested) · [AUTH_IMPLEMENTATION_REPORT.md §7](AUTH_IMPLEMENTATION_REPORT.md) · [SECURITY_PLAN.md](SECURITY_PLAN.md)
 
@@ -33,9 +33,9 @@ VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_…   (Supabase → Settings → AP
 | # | Blocker | Why it matters | Who |
 |---|---|---|---|
 | B1 | **How the new code reaches Vercel.** | This folder is not a git repository. Vercel builds from wherever it is connected (probably a GitHub repository), so the integration code must be committed there before any deployment can use it. | You choose: (a) give me the repository and I commit on a branch for your review, or (b) you upload the code yourself. |
-| B2 | **The app's real address** (Vercel production domain, plus the preview address used for testing). | Supabase sign-in links only redirect to allow-listed addresses. Today the Site URL is still the temporary `http://localhost:3000`. | You tell me the address. |
+| B2 ✅ | **The app's real address**: production `https://channel-intelligence-ten.vercel.app`, preview `https://channel-intelligence-git-supabase-d0d694-channeliamwebsite-1404.vercel.app` (the `supabase-integration` branch). (Vercel production domain, plus the preview address used for testing). | Supabase sign-in links only redirect to allow-listed addresses. Today the Site URL is still the temporary `http://localhost:3000`. | You tell me the address. |
 | B3 | **Email sending (custom SMTP, decision D19).** | Invitation, magic-link and password-reset emails depend on it. Supabase's built-in sender is meant for testing: it has a very low hourly limit and only delivers to your Supabase organisation's own members. Without custom SMTP, you can sign yourself in, but teammates won't get their emails. | You create the SMTP account and DNS records (SPF/DKIM/DMARC) on the Channeliam domain. You enter the SMTP password in the Supabase dashboard yourself; never paste it in chat. |
-| B4 | **The "Continue with Google" button.** | Google sign-in is out of scope and not enabled. The button currently shows "Google sign-in is not configured…" when clicked. | Choose one: (a) I hide the button unless Google is enabled (a small code change, my recommendation), or (b) enable Google OAuth later. |
+| B4 ✅ | **The "Continue with Google" button**: hidden in code (`GOOGLE_SIGN_IN_ENABLED = false` in `src/pages/auth/Login.tsx`). | Google sign-in is out of scope and not enabled. The button currently shows "Google sign-in is not configured…" when clicked. | Choose one: (a) I hide the button unless Google is enabled (a small code change, my recommendation), or (b) enable Google OAuth later. |
 
 ## 3. Phase 1: Supabase Auth settings (production configuration change)
 
@@ -52,7 +52,35 @@ Done by me with the Supabase CLI (`supabase config push`), the same way as befor
 
 **Before pushing**, I show you the `supabase config push` diff and wait for your OK.
 
+**Drafted values (in `supabase/config.jsonc`, not pushed):**
+
+- `site_url`: `https://channel-intelligence-ten.vercel.app`
+- `additional_redirect_urls`: for each of the production address, the preview branch address, `http://localhost:3000` and `http://127.0.0.1:3000`, two entries:
+  - `<origin>/auth/callback`
+  - `<origin>/auth/callback?next=**`
+- Nothing else in the file changed. Email templates and SMTP are still to do (B3).
+
+**Applied 2026-12-21** with `supabase config push`, after a read-only `supabase config diff`. Exactly three Auth settings changed:
+
+| Setting | Was (live) | Now |
+|---|---|---|
+| `additional_redirect_urls` | `http://localhost:3000`, `http://127.0.0.1:3000`, `https://channel-intelligence-ten.vercel.app/**`, preview `/**` | the 8 exact `/auth/callback` entries above |
+| `enable_signup` | `true` (switched on outside this repo) | `false` (invite-only, D1) |
+| `oauth_server.enabled` | `true` (switched on outside this repo) | `false` (not used) |
+
+`site_url` was already the production address. The pooler values in the file were set to the live ones (pool size 15, max client connections 200), so they were not changed. A diff after the push shows 0 differences.
+
 ## 4. Phase 2: a preview deployment first
+
+**Preview-only variables.** In Vercel → channel-intelligence → Settings → Environment Variables, tick **Preview** only and limit them to the branch `supabase-integration`:
+
+| Name | Value |
+|---|---|
+| `VITE_AUTH_MODE` | `supabase` |
+| `VITE_DATA_SOURCE` | `supabase` |
+| `VITE_SUPABASE_URL` | `https://aksyfxqvhioespcankxu.supabase.co` |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | the `sb_publishable_…` key from Supabase → Settings → API keys (never the `sb_secret_…` key) |
+
 
 1. The code reaches the repository (B1), on a branch.
 2. In Vercel → Project → Settings → Environment Variables, **you** add the four variables from §1 with scope **Preview only**. Production stays on demo.
