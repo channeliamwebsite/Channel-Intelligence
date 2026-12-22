@@ -58,7 +58,7 @@ export function toAppError(error: unknown): AppError {
       return new AppError(
         'permission',
         /row-level security|permission denied/i.test(raw)
-          ? 'You do not have permission to make this change.'
+          ? 'You do not have permission to view this data or make this change.'
           : raw,
         hint,
         code,

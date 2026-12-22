@@ -26,6 +26,7 @@ import {
   IntentLabel,
   VerificationLabel,
 } from '../common/StatusText';
+import { isLive } from '../../services/actions';
 import { ThreeScoreStrip } from '../common/ScoreMetric';
 import { useToast } from '../common/ToastProvider';
 import { usePermissions } from '../../auth/usePermissions';
@@ -300,7 +301,7 @@ export const CommentDetailDrawer: React.FC<CommentDetailDrawerProps> = ({
               <span className="text-xs font-semibold text-slate-900">
                 AI Comment Classification &amp; Signals
               </span>
-              <span className="text-[11px] text-slate-400">AI Inferred · Demo</span>
+              <span className="text-[11px] text-slate-400">{isLive ? 'AI Inferred' : 'AI Inferred · Demo'}</span>
             </div>
 
             <div className="grid grid-cols-2 gap-3 text-xs">
