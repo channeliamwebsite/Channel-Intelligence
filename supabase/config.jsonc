@@ -160,14 +160,7 @@
 
     // Store analytical data in S3 for running ETL jobs over Iceberg Catalog
     // This feature is only available on the hosted platform.
-    // The functions verify the caller themselves (signed-in user, or our own secret key).
-  // The gateway check only understands legacy keys, so it is off.
-  "functions": {
-    "youtube-sync": { "verify_jwt": false },
-    "classify-comments": { "verify_jwt": false }
-  },
-
-  "analytics": {
+    "analytics": {
       "enabled": false,
       "max_namespaces": 5,
       "max_tables": 10,
@@ -491,6 +484,13 @@
     // "secrets": {
     //   "secret_key": "env(SECRET_VALUE)"
     // },
+  },
+
+  // The functions verify the caller themselves (signed-in user, or our own secret key).
+  // The gateway check only understands legacy keys, so it is off.
+  "functions": {
+    "youtube-sync": { "verify_jwt": false },
+    "classify-comments": { "verify_jwt": false }
   },
 
   "analytics": {
