@@ -1,7 +1,8 @@
 import React from 'react';
 
 interface ScoreCellProps {
-  value: number;
+  /** null = not scored yet */
+  value: number | null;
   suffix?: string;
   tone?: 'professional' | 'opportunity' | 'confidence';
 }
@@ -11,6 +12,7 @@ export const ScoreCell: React.FC<ScoreCellProps> = ({
   suffix = '',
   tone = 'professional',
 }) => {
+  if (value === null) return <span className="text-xs text-slate-400">—</span>;
   const barColor =
     tone === 'opportunity'
       ? value >= 80

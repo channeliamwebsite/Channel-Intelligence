@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { Suspense, lazy, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   CheckCircle2,
@@ -18,14 +18,28 @@ import { useRepositoryVersion } from '../hooks/useDemoStore';
 import { ContentSource, ContentSourceType, Platform } from '../types';
 import { formatDateTime } from '../utils/formatters';
 import { toSafeExternalUrl, UNSAFE_URL_MESSAGE } from '../utils/url';
-import { EmptyState } from '../components/common/TablePrimitives';
+import { EmptyState, PaginationBar } from '../components/common/TablePrimitives';
 import { useToast } from '../components/common/ToastProvider';
 import { usePermissions } from '../auth/usePermissions';
+
+// Loaded only in live mode, so demo builds never fetch it.
+const SyncPanel = lazy(() => import('../components/youtube/SyncPanel'));
+
+const PAGE_SIZE = 25;
+
+const INGESTION_LABEL: Record<NonNullable<ContentSource['imported']>['ingestionStatus'], { text: string; tone: string }> = {
+  not_synced: { text: 'Comments not read yet', tone: 'text-slate-500' },
+  in_progress: { text: 'Reading comments', tone: 'text-blue-700' },
+  complete: { text: 'Comments up to date', tone: 'text-slate-500' },
+  comments_disabled: { text: 'Comments are off', tone: 'text-slate-500' },
+  unavailable: { text: 'Video unavailable', tone: 'text-amber-700' },
+  failed: { text: 'Import failed', tone: 'text-red-700' },
+};
 
 const PLATFORMS: Platform[] = ['YouTube', 'Instagram', 'Facebook', 'Meta Ads'];
 
 const SOURCE_TYPES_BY_PLATFORM: Record<Platform, ContentSourceType[]> = {
-  YouTube: ['YouTube Editorial', 'YouTube Interview', 'YouTube Business Story'],
+  YouTube: ['YouTube Editorial', 'YouTube Interview', 'YouTube Business Story', ...(isLive ? (['YouTube Video'] as const) : [])],
   Instagram: ['Instagram Reel'],
   Facebook: ['Facebook Post'],
   'Meta Ads': ['Meta Campaign'],
@@ -35,6 +49,7 @@ const ALL_SOURCE_TYPES: ContentSourceType[] = [
   'YouTube Editorial',
   'YouTube Interview',
   'YouTube Business Story',
+  ...(isLive ? (['YouTube Video'] as const) : []),
   'Instagram Reel',
   'Facebook Post',
   'Meta Campaign',
@@ -68,8 +83,9 @@ export const Sources: React.FC = () => {
   const [search, setSearch] = useState('');
   const [platformFilter, setPlatformFilter] = useState<Platform | 'All'>('All');
   const [statusFilter, setStatusFilter] = useState<
-    'All' | 'Active' | 'Paused' | 'Disabled' | 'Demo Seed'
+    'All' | 'Active' | 'Paused' | 'Disabled' | 'Demo Seed' | 'Import failed'
   >('All');
+  const [page, setPage] = useState(1);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -84,7 +100,9 @@ export const Sources: React.FC = () => {
     const q = search.trim().toLowerCase();
     return allSources.filter((src) => {
       if (platformFilter !== 'All' && src.platform !== platformFilter) return false;
-      if (statusFilter !== 'All' && src.collectionStatus !== statusFilter) return false;
+      if (statusFilter === 'Import failed') {
+        if (src.imported?.ingestionStatus !== 'failed') return false;
+      } else if (statusFilter !== 'All' && src.collectionStatus !== statusFilter) return false;
       if (q) {
         const hay =
           `${src.title} ${src.sourceType} ${src.externalContentId} ${src.accountName} ${src.platform}`.toLowerCase();
@@ -93,6 +111,12 @@ export const Sources: React.FC = () => {
       return true;
     });
   }, [allSources, search, platformFilter, statusFilter]);
+
+  // Live channels can have hundreds of videos; the demo list always fits one page.
+  const totalPages = isLive ? Math.max(1, Math.ceil(filteredSources.length / PAGE_SIZE)) : 1;
+  const safePage = Math.min(page, totalPages);
+  const visibleSources = isLive ? filteredSources.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE) : filteredSources;
+  const editingImported = Boolean(editingId && allSources.find((s) => s.id === editingId)?.imported);
 
   const summary = useMemo(() => {
     const active = allSources.filter((s) => s.collectionStatus === 'Active').length;
@@ -284,8 +308,8 @@ export const Sources: React.FC = () => {
           {isLive ? (
             <>
               <strong className="font-semibold text-slate-900">Live workspace:</strong> Sources are
-              saved to the workspace database. Automatic comment collection starts once the YouTube
-              and Meta integrations are connected.
+              saved to the workspace database. YouTube videos and comments are imported when you
+              start a sync. Instagram, Facebook and Meta Ads are not connected yet.
             </>
           ) : (
             <>
@@ -297,6 +321,12 @@ export const Sources: React.FC = () => {
           )}
         </p>
       </div>
+
+      {isLive && (
+        <Suspense fallback={null}>
+          <SyncPanel />
+        </Suspense>
+      )}
 
       {/* Summary KPI Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -334,7 +364,7 @@ export const Sources: React.FC = () => {
           <div className="text-sm font-semibold text-slate-900 tabular-nums mt-2">
             {summary.latestTimestamp ? formatDateTime(summary.latestTimestamp) : '—'}
           </div>
-          <div className="text-xs text-slate-500 mt-1.5">Live polling pending Phase 2</div>
+          <div className="text-xs text-slate-500 mt-1.5">{isLive ? 'Updated by manual sync' : 'Live polling pending Phase 2'}</div>
         </div>
       </div>
 
@@ -346,7 +376,10 @@ export const Sources: React.FC = () => {
             <input
               type="text"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
               placeholder="Search title, content ID, account..."
               className="w-full pl-8 pr-3 py-1.5 text-xs text-slate-900 bg-white border border-slate-200 rounded-md focus:outline-none focus:border-blue-500"
             />
@@ -355,7 +388,10 @@ export const Sources: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2">
             <select
               value={platformFilter}
-              onChange={(e) => setPlatformFilter(e.target.value as Platform | 'All')}
+              onChange={(e) => {
+                setPlatformFilter(e.target.value as Platform | 'All');
+                setPage(1);
+              }}
               aria-label="Filter by platform"
               className="px-2.5 py-1.5 text-xs text-slate-700 bg-white border border-slate-200 rounded-md focus:outline-none focus:border-blue-500"
             >
@@ -369,11 +405,10 @@ export const Sources: React.FC = () => {
 
             <select
               value={statusFilter}
-              onChange={(e) =>
-                setStatusFilter(
-                  e.target.value as 'All' | 'Active' | 'Paused' | 'Disabled' | 'Demo Seed',
-                )
-              }
+              onChange={(e) => {
+                setStatusFilter(e.target.value as typeof statusFilter);
+                setPage(1);
+              }}
               aria-label="Filter by status"
               className="px-2.5 py-1.5 text-xs text-slate-700 bg-white border border-slate-200 rounded-md focus:outline-none focus:border-blue-500"
             >
@@ -381,7 +416,7 @@ export const Sources: React.FC = () => {
               <option value="Active">Active</option>
               <option value="Paused">Paused</option>
               <option value="Disabled">Disabled</option>
-              {!isLive && <option value="Demo Seed">Demo Seed</option>}
+              {isLive ? <option value="Import failed">Import failed</option> : <option value="Demo Seed">Demo Seed</option>}
             </select>
           </div>
         </div>
@@ -412,9 +447,18 @@ export const Sources: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
-                {filteredSources.map((src) => (
+                {visibleSources.map((src) => (
                   <tr key={src.id} className="hover:bg-slate-50/60 transition-colors">
-                    <td className="py-3 px-4 max-w-md">
+                    <td className={`py-3 px-4 max-w-md ${src.imported ? 'min-w-[280px]' : ''}`}>
+                      {src.imported?.thumbnailUrl && (
+                        <img
+                          src={src.imported.thumbnailUrl}
+                          alt=""
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                          className="float-left mr-3 h-10 w-[71px] rounded object-cover bg-slate-100"
+                        />
+                      )}
                       <div className="font-medium text-slate-900 leading-snug">{src.title}</div>
                       <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-2">
                         <span>{src.accountName}</span>
@@ -439,9 +483,26 @@ export const Sources: React.FC = () => {
                     </td>
                     <td className="py-3 px-4 text-right font-semibold text-slate-900 tabular-nums whitespace-nowrap">
                       {src.commentsCollected}
+                      {src.imported && (
+                        <div className="text-[11px] font-normal text-slate-500">
+                          {[
+                            src.imported.commentCount !== null && `${src.imported.commentCount.toLocaleString()} on YouTube`,
+                            src.imported.viewCount !== null && `${src.imported.viewCount.toLocaleString()} views`,
+                            src.imported.likeCount !== null && `${src.imported.likeCount.toLocaleString()} likes`,
+                          ].filter(Boolean).map((t) => <div key={String(t)}>{t}</div>)}
+                        </div>
+                      )}
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
                       {renderStatusText(src.collectionStatus)}
+                      {src.imported && (
+                        <div
+                          className={`text-[11px] mt-0.5 ${INGESTION_LABEL[src.imported.ingestionStatus].tone}`}
+                          title={src.imported.ingestionError ?? undefined}
+                        >
+                          {INGESTION_LABEL[src.imported.ingestionStatus].text}
+                        </div>
+                      )}
                     </td>
                     <td className="py-3 px-4 text-slate-600 tabular-nums whitespace-nowrap">
                       {formatDateTime(src.lastCollectedAt)}
@@ -483,6 +544,15 @@ export const Sources: React.FC = () => {
                 ))}
               </tbody>
             </table>
+            {totalPages > 1 && (
+              <PaginationBar
+                page={safePage}
+                totalPages={totalPages}
+                totalItems={filteredSources.length}
+                pageSize={PAGE_SIZE}
+                onPageChange={setPage}
+              />
+            )}
           </div>
         )}
       </div>
@@ -564,6 +634,7 @@ export const Sources: React.FC = () => {
                 <input
                   type="url"
                   required
+                  readOnly={editingImported}
                   value={form.url}
                   onChange={(e) => setForm((prev) => ({ ...prev, url: e.target.value }))}
                   placeholder="https://youtube.com/watch?v=..."
@@ -579,6 +650,7 @@ export const Sources: React.FC = () => {
                   <input
                     type="text"
                     required
+                    readOnly={editingImported}
                     value={form.externalContentId}
                     onChange={(e) =>
                       setForm((prev) => ({ ...prev, externalContentId: e.target.value }))

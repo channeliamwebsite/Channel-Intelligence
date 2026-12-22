@@ -313,7 +313,9 @@ export const researchJobService: IResearchJobService = {
     const state = demoRepository.getState();
     return {
       collectedComments: state.comments.length,
-      classifiedComments: state.comments.filter((c) => c.processingStatus !== 'Filtered Out').length,
+      classifiedComments: state.comments.filter(
+        (c) => c.processingStatus !== 'Filtered Out' && c.processingStatus !== 'Pending Classification',
+      ).length,
       uniqueIdentities: state.socialIdentities.length,
       relevantFiltered: state.profiles.filter((p) => p.isBusinessRelevant).length,
       researchActiveOrDone: state.researchJobs.length,

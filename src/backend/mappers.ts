@@ -35,6 +35,8 @@ export interface ContentSourceRow {
   title: string; url: string; external_content_id: string; account_name: string;
   collection_status: ContentSource['collectionStatus']; published_at: string | null;
   last_collected_at: string | null; created_at: string; comments_collected: number;
+  thumbnail_url: string | null; view_count: number | null; like_count: number | null; comment_count: number | null;
+  metadata_synced_at: string | null; ingestion_status: NonNullable<ContentSource['imported']>['ingestionStatus']; ingestion_error: string | null;
 }
 export interface IdentityRow {
   id: string; platform: SocialIdentity['platform']; platform_user_id: string; username: string;
@@ -46,14 +48,15 @@ export interface IdentityRow {
 export interface CommentRow {
   id: string; content_source_id: string; social_identity_id: string; parent_comment_id: string | null;
   interaction_type: Comment['interactionType']; comment_text: string; like_count: number;
-  published_at: string; processing_status: Comment['processingStatus'] | 'Pending Classification';
+  published_at: string; processing_status: Comment['processingStatus'];
   category: Comment['category'] | null; sentiment: Comment['sentiment'] | null;
   business_intent: Comment['businessIntent'] | null; editorial_relevance: number | null;
   partnership_interest: boolean; sponsorship_interest: boolean; event_interest: boolean;
   advisory_interest: boolean; industry: Comment['industryClassification'] | null;
   relevance_score: number | null; industry_keywords: string[] | null;
   suggested_opportunity: string | null; is_business_relevant: boolean; platform: Comment['platform'];
-  commenter_id: string | null; related_comment_ids: string[] | null;
+  commenter_id: string | null; commenter_username: string; commenter_display_name: string;
+  commenter_avatar_url: string | null; match_status: SocialIdentity['matchStatus']; removed_from_source_at: string | null;
 }
 export interface ProfileRow {
   id: string; full_name: string; primary_handle: string | null; avatar_url: string | null;
@@ -148,6 +151,16 @@ export const mapContentSource = (r: ContentSourceRow): ContentSource => ({
   commentsCollected: r.comments_collected ?? 0,
   lastCollectedAt: r.last_collected_at ?? r.created_at,
   publishedAt: r.published_at ?? r.created_at,
+  imported: r.metadata_synced_at
+    ? {
+        thumbnailUrl: r.thumbnail_url,
+        viewCount: r.view_count,
+        likeCount: r.like_count,
+        commentCount: r.comment_count,
+        ingestionStatus: r.ingestion_status,
+        ingestionError: r.ingestion_error,
+      }
+    : undefined,
 });
 
 export const mapIdentity = (r: IdentityRow): SocialIdentity => ({
@@ -169,14 +182,11 @@ export const mapIdentity = (r: IdentityRow): SocialIdentity => ({
 });
 
 /**
- * Comments still waiting for classification have no category/sentiment/intent yet,
- * so they cannot be shown as classified intelligence. They are left out of the
- * Comment Intelligence views until the classifier has processed them.
+ * Comments still waiting for classification keep null category/sentiment/intent/score,
+ * so pages can say "Awaiting AI" instead of showing a made-up "None" or 0.
+ * `relatedIds`: the comment's parent and replies.
  */
-export function mapComment(r: CommentRow): Comment | null {
-  if (r.processing_status === 'Pending Classification' || !r.category || !r.sentiment || !r.business_intent) {
-    return null;
-  }
+export function mapComment(r: CommentRow, relatedIds: string[]): Comment {
   return {
     id: r.id,
     interactionType: r.interaction_type,
@@ -191,23 +201,41 @@ export function mapComment(r: CommentRow): Comment | null {
     businessIntent: r.business_intent,
     signals: {
       businessIntent: r.business_intent,
-      editorialRelevance: r.editorial_relevance ?? 0,
+      editorialRelevance: r.editorial_relevance,
       partnershipInterest: r.partnership_interest,
       sponsorshipInterest: r.sponsorship_interest,
       eventInterest: r.event_interest,
       advisoryInterest: r.advisory_interest,
     },
     industryClassification: r.industry ?? 'Unknown',
-    relevanceScore: r.relevance_score ?? 0,
+    relevanceScore: r.relevance_score,
     industryKeywords: r.industry_keywords ?? [],
     suggestedOpportunity: r.suggested_opportunity ?? '',
     likes: r.like_count ?? 0,
     processingStatus: r.processing_status,
     isBusinessRelevant: r.is_business_relevant,
-    relatedCommentIds: r.related_comment_ids ?? [],
+    relatedCommentIds: relatedIds,
+    removedFromSourceAt: r.removed_from_source_at,
     createdAt: r.published_at,
   };
 }
+
+/** Commenter details carried by the comment itself, for authors outside the loaded identities. */
+export const identityFromComment = (r: CommentRow): SocialIdentity => ({
+  id: r.social_identity_id,
+  platform: r.platform,
+  platformUserId: '',
+  username: r.commenter_username,
+  displayName: r.commenter_display_name,
+  publicProfileUrl: '',
+  avatar: r.commenter_avatar_url ?? undefined,
+  personProfileId: r.commenter_id,
+  candidateProfileId: null,
+  matchStatus: r.match_status,
+  firstSeenAt: r.published_at,
+  lastSeenAt: r.published_at,
+  interactionCount: 1,
+});
 
 /** Shown until AI research has produced a summary for the profile. */
 export const EMPTY_SUMMARY: ProfileIntelligenceSummary = {
@@ -433,7 +461,6 @@ const CATALOG_PROVIDER: Record<string, IntegrationRow['provider'] | 'backend' | 
 
 /** Catalog notes written for the demo build, reworded for live workspaces. */
 const LIVE_PHASE_NOTE: Record<string, string | undefined> = {
-  'int-youtube': 'Comments are collected only after the backend ingestion worker is connected.',
   'int-supabase': 'Access is limited to workspace members by Row-Level Security.',
 };
 

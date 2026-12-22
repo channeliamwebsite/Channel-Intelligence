@@ -42,6 +42,7 @@ const COMMENT_CATEGORIES: CommentCategory[] = [
   'Editorial Interest',
   'Professional Networking',
   'Entrepreneurial Interest',
+  ...(isLive ? (['Investment Interest'] as const) : []),
   'Product/Service Enquiry',
   'General Appreciation',
   'Educational Interest',
@@ -53,6 +54,7 @@ export const Comments: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const { notify } = useToast();
   const { run: runExport } = useActionRunner();
+  const { run: runLoad, pending: loadingVideo } = useActionRunner();
 
   const [search, setSearch] = useState('');
   const [platform, setPlatform] = useState<Platform | 'All'>('All');
@@ -152,6 +154,20 @@ export const Comments: React.FC = () => {
     sortField,
     sortDirection,
   ]);
+
+  // Live: a video's older comments may not be among the newest ones loaded at start.
+  const videoTotal = sourceMap.get(contentSourceId)?.commentsCollected ?? 0;
+  const videoLoaded = useMemo(() => {
+    void version;
+    return isLive && contentSourceId !== 'All'
+      ? commentService.listAll().filter((c) => c.contentSourceId === contentSourceId).length
+      : 0;
+  }, [version, contentSourceId]);
+  useEffect(() => {
+    if (isLive && contentSourceId !== 'All' && videoLoaded < videoTotal) {
+      void runLoad('Older comments not loaded', () => actions.loadSourceComments(contentSourceId));
+    }
+  }, [contentSourceId, videoLoaded, videoTotal, runLoad]);
 
   const selectedComment: Comment | null = useMemo(() => {
     void version;
@@ -469,6 +485,7 @@ export const Comments: React.FC = () => {
             className="h-8 px-2 text-xs bg-white border border-slate-200 rounded-md text-slate-700"
           >
             <option value="All">Status: All</option>
+            {isLive && <option value="Pending Classification">Pending AI</option>}
             <option value="Reviewed">Reviewed</option>
             <option value="Queued for Research">Queued for Research</option>
             <option value="Classified">Classified</option>
@@ -479,7 +496,7 @@ export const Comments: React.FC = () => {
 
       {/* Comments Data Table */}
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        {loading ? (
+        {loading || (loadingVideo && result.items.length === 0) ? (
           <TableSkeleton rows={8} />
         ) : result.items.length === 0 ? (
           <EmptyState
@@ -590,7 +607,9 @@ export const Comments: React.FC = () => {
                             </p>
                           </div>
                           <div className="mt-1 text-[11px] text-slate-400">
-                            {comment.industryClassification} · Editorial {comment.signals.editorialRelevance}%
+                            {comment.processingStatus === 'Pending Classification'
+                              ? 'Awaiting AI classification'
+                              : `${comment.industryClassification} · Editorial ${comment.signals.editorialRelevance ?? 0}%`}
                           </div>
                         </td>
                         <td className="py-3 px-3 align-top text-slate-700 whitespace-nowrap">
@@ -605,7 +624,7 @@ export const Comments: React.FC = () => {
                           </div>
                         </td>
                         <td className="py-3 px-3 align-top text-slate-700 whitespace-nowrap">
-                          {comment.category}
+                          {comment.category ?? <span className="text-slate-400">Pending</span>}
                         </td>
                         <td className="py-3 px-3 align-top">
                           <IntentLabel intent={comment.businessIntent} />

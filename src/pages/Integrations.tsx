@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { Suspense, lazy, useMemo } from 'react';
 import {
   Clock,
   Cpu,
@@ -14,6 +14,11 @@ import { isLive } from '../services/actions';
 import { IntegrationItem, IntegrationStatus } from '../types';
 import { IntegrationStatusLabel } from '../components/common/StatusText';
 import { formatDateTime } from '../utils/formatters';
+
+// Loaded only in live mode, so demo builds never fetch it.
+const ConnectionCards = lazy(() => import('../components/youtube/ConnectionCards'));
+/** Shown by ConnectionCards in live mode, with their real controls. */
+const LIVE_CARDS = ['int-youtube', 'int-gemini'];
 
 const SUPPORTED_STATES: { status: IntegrationStatus; meaning: string }[] = [
   {
@@ -51,7 +56,8 @@ export const Integrations: React.FC = () => {
 
   const integrations = useMemo(() => {
     void version;
-    return workspaceService.getIntegrations();
+    const all = workspaceService.getIntegrations();
+    return isLive ? all.filter((i) => !LIVE_CARDS.includes(i.id)) : all;
   }, [version]);
 
   const categoryIcon = (category: IntegrationItem['category']) => {
@@ -71,8 +77,9 @@ export const Integrations: React.FC = () => {
       <div>
         <h1 className="text-xl font-semibold text-slate-900 tracking-tight">Integrations</h1>
         <p className="text-sm text-slate-500 mt-0.5">
-          Phase 2 backend connector readiness for YouTube Data API, Meta Graph APIs, Supabase
-          PostgreSQL, and server-side AI intelligence models.
+          {isLive
+            ? 'Connect Channeliam’s YouTube channel and check the services behind this workspace.'
+            : 'Phase 2 backend connector readiness for YouTube Data API, Meta Graph APIs, Supabase PostgreSQL, and server-side AI intelligence models.'}
         </p>
       </div>
 
@@ -82,12 +89,12 @@ export const Integrations: React.FC = () => {
         <div className="space-y-1 leading-relaxed">
           <p className="font-semibold text-slate-900">
             {isLive
-              ? 'Live workspace — platform connectors not yet enabled'
+              ? 'Live workspace — statuses below are real'
               : 'Backend Integration Pending — Zero Fake Connections Enabled'}
           </p>
           <p>
             {isLive
-              ? 'Workspace data is stored in Supabase. YouTube, Meta and Gemini connectors run only in secure backend functions and show their real status here once configured. No API keys are requested or stored in frontend code.'
+              ? 'YouTube and Gemini run only in secure backend functions. Their API keys are server secrets: they are never entered, shown or stored in the browser. Instagram, Facebook and Meta Ads are not available yet.'
               : 'This phase delivers the complete Channeliam Audience Intelligence frontend using clearly labeled demonstration data. No external APIs are queried from the browser, no API keys are requested or stored in frontend code, and no integrations are falsely marked as Connected.'}
           </p>
         </div>
@@ -95,6 +102,11 @@ export const Integrations: React.FC = () => {
 
       {/* Integration Cards Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {isLive && (
+          <Suspense fallback={null}>
+            <ConnectionCards />
+          </Suspense>
+        )}
         {integrations.map((item) => (
           <section
             key={item.id}
@@ -151,7 +163,9 @@ export const Integrations: React.FC = () => {
                     {item.lastSyncedAt ? formatDateTime(item.lastSyncedAt) : isLive ? 'Never' : 'Never — Demo Phase'}
                   </strong>
                 </span>
-                <span className="font-medium text-slate-600">Backend Integration Pending</span>
+                {(!isLive || item.status !== 'Connected') && (
+                  <span className="font-medium text-slate-600">{isLive ? 'Not available yet' : 'Backend Integration Pending'}</span>
+                )}
               </div>
               <p className="text-[11px] text-slate-500 leading-relaxed">{item.phaseNote}</p>
             </div>

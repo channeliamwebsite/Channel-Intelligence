@@ -55,6 +55,11 @@ export const actions = {
     await (await live()).setCommentRelevance(commentId, relevant);
   },
 
+  /** Live only: loads the comments of one video that are older than the loaded ones. */
+  async loadSourceComments(sourceId: string): Promise<void> {
+    if (isLive) await (await live()).loadSourceComments(sourceId);
+  },
+
   // ---------------------------------------------------------------- content sources
   async addContentSource(payload: SourcePayload): Promise<void> {
     if (!isLive) {

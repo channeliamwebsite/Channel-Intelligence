@@ -52,11 +52,8 @@ const expected = {
   pipeline_stage: exported('lead.ts', 'PipelineStage'),
   verification_action: inline('lead.ts', 'action'),
   notification_category: inline('lead.ts', 'category'),
-  // D5: the database adds 'Pending Classification' first; the frontend type gains it
-  // when the Supabase services land. Until then compare without it.
   processing_status: exported('comment.ts', 'ProcessingStatus'),
 };
-const dbOnlyLabels = { processing_status: ['Pending Classification'] };
 
 const sql = `select t.typname, string_agg(e.enumlabel, E'\\x1f' order by e.enumsortorder)
   from pg_type t join pg_enum e on e.enumtypid = t.oid
@@ -72,7 +69,7 @@ const actual = Object.fromEntries(
 
 let failures = 0;
 for (const [name, want] of Object.entries(expected)) {
-  const got = (actual[name] ?? []).filter((l) => !(dbOnlyLabels[name] ?? []).includes(l));
+  const got = actual[name] ?? [];
   const ok = got.length === want.length && got.every((l, i) => l === want[i]);
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name} (${want.length} labels)`);
   if (!ok) {

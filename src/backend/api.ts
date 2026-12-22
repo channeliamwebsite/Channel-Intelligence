@@ -33,14 +33,14 @@ export function setActiveWorkspace(id: string | null): void {
   activeWorkspaceId = id;
 }
 
-function ws(): string {
+export function ws(): string {
   if (!activeWorkspaceId) throw new AppError('auth', 'No active workspace. Please sign in again.');
   return activeWorkspaceId;
 }
 
 const db = () => getSupabase();
 
-function check<T>(res: { data: T; error: unknown }): T {
+export function check<T>(res: { data: T; error: unknown }): T {
   if (res.error) throw toAppError(res.error);
   return res.data;
 }
@@ -77,6 +77,39 @@ async function fetchAll<T>(relation: string, columns = '*', filter?: (q: any) =>
   throw new AppError('limit', `More than ${MAX_ROWS.toLocaleString()} rows in ${relation}; paged loading is needed.`);
 }
 
+/**
+ * Imported data can outgrow what a browser should hold. Comments, commenters and AI
+ * results are loaded newest first up to this many; LiveDataProvider tells the user when
+ * the limit is reached, and a selected video's comments are loaded on demand.
+ */
+export const RECENT_ROWS = 5000;
+
+async function fetchNewest<T>(relation: string, columns: string, orderBy: string, max = RECENT_ROWS, filter?: (q: any) => any): Promise<T[]> {
+  const out: T[] = [];
+  for (let from = 0; from < max; from += PAGE) {
+    let q = db().from(relation).select(columns).eq('workspace_id', ws());
+    if (filter) q = filter(q);
+    const rows = check(await q.order(orderBy, { ascending: false }).order('id', { ascending: true }).range(from, from + PAGE - 1)) as T[];
+    out.push(...rows);
+    if (rows.length < PAGE) break;
+  }
+  return out;
+}
+
+const COMMENT_COLUMNS =
+  'id,content_source_id,social_identity_id,parent_comment_id,interaction_type,comment_text,like_count,published_at,processing_status,category,sentiment,business_intent,editorial_relevance,partnership_interest,sponsorship_interest,event_interest,advisory_interest,industry,relevance_score,industry_keywords,suggested_opportunity,is_business_relevant,platform,commenter_id,commenter_username,commenter_display_name,commenter_avatar_url,match_status,removed_from_source_at';
+
+const byId = <T extends { id: string }>(...lists: T[][]): T[] => [...new Map(lists.flat().map((r) => [r.id, r])).values()];
+
+/** Adds one video's newest comments to the loaded ones (for videos older than the newest 5,000 comments). */
+export async function loadSourceComments(sourceId: string): Promise<void> {
+  const id = ws();
+  const rows = await fetchNewest<CommentRow>('v_comments', COMMENT_COLUMNS, 'published_at', RECENT_ROWS, (q) => q.eq('content_source_id', sourceId));
+  if (activeWorkspaceId !== id) return; // workspace switched meanwhile
+  queryClient.setQueryData<CommentRow[]>(keys.domain(id, 'comments'), (old) => (old ? byId(old, rows) : old));
+  syncStoreFromCache(id);
+}
+
 export const fetchers: Record<Domain, () => Promise<unknown>> = {
   settings: async () =>
     check(await db().from('workspaces').select(
@@ -84,8 +117,13 @@ export const fetchers: Record<Domain, () => Promise<unknown>> = {
     ).eq('id', ws()).single()) as WorkspaceRow,
   members: async () =>
     check(await db().rpc('list_workspace_members', { p_workspace: ws() })) as WorkspaceMemberRow[],
-  sources: () => fetchAll<ContentSourceRow>('v_content_sources'),
-  identities: () => fetchAll<IdentityRow>('v_social_identities'),
+  sources: () => fetchAll<ContentSourceRow>('v_content_sources',
+    'id,platform,source_type,title,url,external_content_id,account_name,collection_status,published_at,last_collected_at,created_at,comments_collected,thumbnail_url,view_count,like_count,comment_count,metadata_synced_at,ingestion_status,ingestion_error'),
+  // Every identity that is linked or has a suggested match, plus the newest others.
+  identities: async () => byId(...await Promise.all([
+    fetchAll<IdentityRow>('v_social_identities', '*', (q) => q.or('person_profile_id.not.is.null,candidate_profile_id.not.is.null')),
+    fetchNewest<IdentityRow>('v_social_identities', '*', 'created_at'),
+  ])),
   comments: () => fetchAll<CommentRow>('v_comments',
     'id,content_source_id,social_identity_id,parent_comment_id,interaction_type,comment_text,like_count,published_at,processing_status,category,sentiment,business_intent,editorial_relevance,partnership_interest,sponsorship_interest,event_interest,advisory_interest,industry,relevance_score,industry_keywords,suggested_opportunity,is_business_relevant,platform,commenter_id,related_comment_ids'),
   profiles: () => fetchAll<ProfileRow>('v_person_profiles'),
@@ -101,9 +139,9 @@ export const fetchers: Record<Domain, () => Promise<unknown>> = {
   jobEvents: () => fetchAll<ResearchEventRow>('research_job_events',
     'id,research_job_id,stage,status,message,evidence_added,created_at'),
   verification: () => fetchAll<VerificationEventRow>('verification_events'),
-  analyses: () => fetchAll<AnalysisRow>('ai_analyses',
-    'id,target_type,comment_id,person_profile_id,provider,model,summary,confidence,extracted_signals,created_at',
-    (q) => q.eq('status', 'succeeded')),
+  analyses: () => fetchNewest<AnalysisRow>('ai_analyses',
+    'id,target_type,comment_id,person_profile_id,provider,model,summary,confidence,extracted_signals,created_at', 'created_at',
+    RECENT_ROWS, (q) => q.eq('status', 'succeeded')),
   // RLS returns only the signed-in user's own notifications.
   notifications: () => fetchAll<NotificationRow>('notifications',
     'id,category,title,description,link_path,read_at,created_at'),
@@ -121,7 +159,7 @@ export async function fetchOpenInvitations(): Promise<InvitationRow[]> {
 }
 
 // ------------------------------------------------------------------ invalidation
-async function refresh(...domains: Domain[]): Promise<void> {
+export async function refresh(...domains: Domain[]): Promise<void> {
   const id = ws();
   await Promise.all(domains.map((d) => queryClient.invalidateQueries({ queryKey: keys.domain(id, d) })));
   syncStoreFromCache(id);
@@ -146,7 +184,7 @@ function syncStoreFromCache(workspaceId: string): void {
 const PROFILE_VIEWS: Domain[] = ['profiles', 'evidence', 'leads', 'verification', 'notifications'];
 
 // ------------------------------------------------------------------ writes
-async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
+export async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
   return check(await db().rpc(fn, args)) as T;
 }
 

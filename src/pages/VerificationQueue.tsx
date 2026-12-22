@@ -308,7 +308,7 @@ export const VerificationQueue: React.FC = () => {
                           >
                             <div className="flex items-center justify-between text-[11px] text-slate-500">
                               <span>
-                                {c.platform} · {c.category}
+                                {c.platform} · {c.category ?? 'Awaiting AI'}
                               </span>
                               <span className="tabular-nums">{formatDateTime(c.createdAt)}</span>
                             </div>

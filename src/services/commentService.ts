@@ -11,6 +11,7 @@ import {
   Sentiment,
   SortParams,
 } from '../types';
+import { dataSource } from '../lib/runtimeConfig';
 import { demoRepository } from './demoRepository';
 import { createId } from '../utils/ids';
 import { requireSafeExternalUrl } from '../utils/url';
@@ -134,6 +135,11 @@ export const commentService: ICommentService = {
     const q = (filters.search ?? '').trim().toLowerCase();
     const now = Date.now();
 
+    // Looked up once per comment while searching, so index them first.
+    const identities = new Map(q ? state.socialIdentities.map((i) => [i.id, i]) : []);
+    const profiles = new Map(q ? state.profiles.map((p) => [p.id, p]) : []);
+    const sources = new Map(q ? state.contentSources.map((s) => [s.id, s]) : []);
+
     const filtered = state.comments.filter((c) => {
       if (filters.socialIdentityId && c.socialIdentityId !== filters.socialIdentityId) {
         return false;
@@ -178,11 +184,9 @@ export const commentService: ICommentService = {
         if (filters.dateRange === '30d' && diffDays > 30) return false;
       }
       if (q) {
-        const identity = state.socialIdentities.find((i) => i.id === c.socialIdentityId);
-        const profile = c.commenterId
-          ? state.profiles.find((p) => p.id === c.commenterId)
-          : undefined;
-        const source = state.contentSources.find((s) => s.id === c.contentSourceId);
+        const identity = identities.get(c.socialIdentityId);
+        const profile = c.commenterId ? profiles.get(c.commenterId) : undefined;
+        const source = sources.get(c.contentSourceId);
         const hay = `${c.commentText} ${identity?.displayName ?? ''} ${identity?.username ?? ''} ${profile?.fullName ?? ''} ${profile?.companyName ?? ''} ${source?.title ?? ''} ${c.industryKeywords.join(' ')}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
@@ -196,7 +200,7 @@ export const commentService: ICommentService = {
           cmp = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
           break;
         case 'relevanceScore':
-          cmp = a.relevanceScore - b.relevanceScore;
+          cmp = (a.relevanceScore ?? -1) - (b.relevanceScore ?? -1);
           break;
         case 'likes':
           cmp = a.likes - b.likes;
@@ -257,6 +261,8 @@ export const aiAnalysisService: IAIAnalysisService = {
 export const contentSourceService: IContentSourceService = {
   listAll() {
     const state = demoRepository.getState();
+    // Live: the database counts every comment, also those not loaded in the browser.
+    if (dataSource === 'supabase') return state.contentSources;
     return state.contentSources.map((src) => ({
       ...src,
       commentsCollected: state.comments.filter((c) => c.contentSourceId === src.id).length,

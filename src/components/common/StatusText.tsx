@@ -111,7 +111,8 @@ export const PriorityLabel: React.FC<{ priority: LeadPriority }> = ({ priority }
   return <span className={`text-xs tabular-nums whitespace-nowrap ${styles[priority]}`}>{labels[priority]}</span>;
 };
 
-export const IntentLabel: React.FC<{ intent: BusinessIntentLevel }> = ({ intent }) => {
+export const IntentLabel: React.FC<{ intent: BusinessIntentLevel | null }> = ({ intent }) => {
+  if (!intent) return <span className="text-xs text-slate-400">—</span>;
   const map: Record<BusinessIntentLevel, string> = {
     High: 'text-blue-700 font-semibold',
     Medium: 'text-slate-800 font-medium',

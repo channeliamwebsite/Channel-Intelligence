@@ -9,6 +9,7 @@ export type CommentCategory =
   | 'Editorial Interest'
   | 'Professional Networking'
   | 'Entrepreneurial Interest'
+  | 'Investment Interest'
   | 'Product/Service Enquiry'
   | 'General Appreciation'
   | 'Educational Interest'
@@ -19,6 +20,7 @@ export type Sentiment = 'Positive' | 'Neutral' | 'Critical' | 'Inquisitive';
 export type BusinessIntentLevel = 'High' | 'Medium' | 'Low' | 'None';
 
 export type ProcessingStatus =
+  | 'Pending Classification' // live data only: imported, no AI result yet
   | 'Classified'
   | 'Queued for Research'
   | 'Reviewed'
@@ -28,6 +30,7 @@ export type ContentSourceType =
   | 'YouTube Editorial'
   | 'YouTube Interview'
   | 'YouTube Business Story'
+  | 'YouTube Video'
   | 'Instagram Reel'
   | 'Facebook Post'
   | 'Meta Campaign';
@@ -44,11 +47,20 @@ export interface ContentSource {
   commentsCollected: number;
   lastCollectedAt: string;
   publishedAt: string;
+  /** Imported from the platform's API (live mode). `null` = not available, never zero. */
+  imported?: {
+    thumbnailUrl: string | null;
+    viewCount: number | null;
+    likeCount: number | null;
+    commentCount: number | null;
+    ingestionStatus: 'not_synced' | 'in_progress' | 'complete' | 'comments_disabled' | 'unavailable' | 'failed';
+    ingestionError: string | null;
+  };
 }
 
 export interface CommentIntentSignals {
-  businessIntent: BusinessIntentLevel;
-  editorialRelevance: number; // 0-100
+  businessIntent: BusinessIntentLevel | null;
+  editorialRelevance: number | null; // 0-100
   partnershipInterest: boolean;
   sponsorshipInterest: boolean;
   eventInterest: boolean;
@@ -64,18 +76,21 @@ export interface Comment {
   socialIdentityId: string;
   commenterId: string | null; // Consolidated PersonProfile ID when Confirmed or Manually linked
   contentSourceId: string;
-  category: CommentCategory;
-  sentiment: Sentiment;
-  businessIntent: BusinessIntentLevel;
+  // These five are null while processingStatus is 'Pending Classification'.
+  category: CommentCategory | null;
+  sentiment: Sentiment | null;
+  businessIntent: BusinessIntentLevel | null;
   signals: CommentIntentSignals;
   industryClassification: Industry;
-  relevanceScore: number; // 0-100
+  relevanceScore: number | null; // 0-100
   industryKeywords: string[];
   suggestedOpportunity: string;
   likes: number;
   processingStatus: ProcessingStatus;
   isBusinessRelevant: boolean;
   relatedCommentIds: string[];
+  /** Set when a full re-read no longer found the comment on the platform. */
+  removedFromSourceAt?: string | null;
   createdAt: string;
 }
 
