@@ -1,6 +1,6 @@
 # YouTube integration and comment intelligence: audit, design and plan
 
-Branch `feature/youtube-intelligence`. Written 2026-12-22, before the code; steps 1–5 of §7 are now built. Nothing here has been applied to the hosted Supabase project.
+Branch `feature/youtube-intelligence`. Written 2026-12-22, before the code; steps 1–5 of §7 are now built. Migrations 0014 and 0015 were applied to production on 2026-12-22. The functions are not deployed and the frontend is not merged.
 
 ## 1. Existing architecture audit
 
