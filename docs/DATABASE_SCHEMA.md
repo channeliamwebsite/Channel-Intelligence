@@ -669,6 +669,7 @@ Full security rules are in [SECURITY_PLAN.md §5](SECURITY_PLAN.md); frontend us
 | `create_workspace(name, slug, owner_id)` | write, definer | **service_role only** (D3: one launch workspace, created server-side); makes `owner_id` the owner ✅ 0004 |
 | `set_member_role(ws, user_id, role)` / `remove_member(ws, user_id)` | write, definer | Owner (MFA): any change. Admin (MFA): only among analyst/reviewer/viewer, never owners/admins or themselves. Last owner protected ✅ 0004 |
 | `erase_person(profile_id)` ✅ 0012 | write, definer | Data-principal erasure (owner/admin): deletes profile, identities, comments, evidence, notes, lead; audit tombstone without personal data |
+| `erase_identity(identity_id)` 0016 | write, definer | The same for a commenter without a profile (owner/admin). Both remember a hash of the account so a sync does not import it again |
 | `log_export(ws, entity, row_count, filters)` ✅ 0010 | write, definer | Records large CSV exports in the audit log |
 
 ## 8. Migration sequence

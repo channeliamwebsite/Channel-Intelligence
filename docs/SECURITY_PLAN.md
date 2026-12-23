@@ -230,6 +230,6 @@ _Needs legal confirmation (approval D15)._
 - **Purpose limitation**: data is collected only from comments on Channeliam's own content and from public professional sources, for business-opportunity identification.
 - **Minimisation**: store excerpts and URLs as evidence, not full scraped pages; no special-category data; no private-profile data.
 - **Retention**: proposed defaults are unqualified identities/comments 24 months, rejected profiles 6 months, notifications 90 days, ingestion runs 90 days, audit log 24 months. Purges run as `pg_cron` jobs.
-- **Data-principal requests**: `erase_person(profile_id)` RPC (owner/admin) deletes a person's profile, identities, comments, evidence, notes and lead, and records a tombstone in the audit log without personal data.
+- **Data-principal requests**: `erase_person(profile_id)` RPC (owner/admin) deletes a person's profile, identities, comments, evidence, notes and lead, and records a tombstone in the audit log without personal data. Commenters without a profile: `erase_identity(identity_id)`. Erased accounts are not imported again (0016).
 - **Region**: create the Supabase project in **Mumbai (ap-south-1)** to keep data in India _(approval D18)_.
 - **Processors**: Supabase, Google (Gemini), Meta and the email provider need data-processing agreements. Use Gemini's **paid tier**, because free-tier prompts may be used by Google to improve its products _(approval D12)_.

@@ -55,6 +55,17 @@ export const actions = {
     await (await live()).setCommentRelevance(commentId, relevant);
   },
 
+  /** Live only: loads the comments of one video that are older than the loaded ones. */
+  async loadSourceComments(sourceId: string): Promise<void> {
+    if (isLive) await (await live()).loadSourceComments(sourceId);
+  },
+
+  /** Live only (owners and admins): deletes a commenter for good. */
+  async eraseCommenter(identityId: string, profileId: string | null): Promise<void> {
+    if (!isLive) throw new AppError('invalid', 'Erasing a commenter is only available with live data.');
+    await (await live()).eraseCommenter(identityId, profileId);
+  },
+
   // ---------------------------------------------------------------- content sources
   async addContentSource(payload: SourcePayload): Promise<void> {
     if (!isLive) {

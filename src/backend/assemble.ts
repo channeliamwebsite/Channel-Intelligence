@@ -1,11 +1,10 @@
 import type { WorkspaceMemberRow } from '../auth/backend';
-import type { Comment } from '../types';
 import { DEMO_INTEGRATIONS } from '../data/demoLeads';
 import type { DemoStoreState } from '../services/demoRepository';
 import type { Domain } from './api';
 import {
   groupBy, mapAnalysis, mapComment, mapCompany, mapCompanyNote, mapContentSource, mapEvidence,
-  mapIdentity, mapIntegrations, mapLead, mapLeadership, mapNotification, mapProfile, mapResearchJob,
+  identityFromComment, mapIdentity, mapIntegrations, mapLead, mapLeadership, mapNotification, mapProfile, mapResearchJob,
   mapResearchNote, mapSettings, mapVerificationEvent,
   type AnalysisRow, type CommentRow, type CompanyRow, type ContentSourceRow, type EvidenceRow,
   type IdentityRow, type IntegrationRow, type LeadNoteRow, type LeadRow, type LeadershipRow,
@@ -62,18 +61,24 @@ export function assembleState(d: Loaded): DemoStoreState {
     mapResearchJob(r, (eventsByJob.get(r.id) ?? []).sort(byDateDesc((e) => e.created_at))),
   );
 
-  const comments = (d.comments as CommentRow[])
-    .map(mapComment)
-    .filter((c): c is Comment => c !== null)
+  const commentRows = d.comments as CommentRow[];
+  const replies = groupBy(commentRows, (c) => c.parent_comment_id);
+  const comments = commentRows
+    .map((r) => mapComment(r, [...(r.parent_comment_id ? [r.parent_comment_id] : []), ...(replies.get(r.id) ?? []).map((c) => c.id)]))
     .sort(byDateDesc((c) => c.createdAt));
+
+  const identities = new Map((d.identities as IdentityRow[]).map((r) => [r.id, mapIdentity(r)]));
+  for (const r of commentRows) {
+    if (!identities.has(r.social_identity_id)) identities.set(r.social_identity_id, identityFromComment(r));
+  }
 
   return {
     profiles,
-    socialIdentities: (d.identities as IdentityRow[]).map(mapIdentity),
+    socialIdentities: [...identities.values()],
     evidence: (d.evidence as EvidenceRow[]).map(mapEvidence).sort(byDateDesc((e) => e.researchTimestamp)),
     companies,
     comments,
-    contentSources: (d.sources as ContentSourceRow[]).map(mapContentSource),
+    contentSources: (d.sources as ContentSourceRow[]).map(mapContentSource).sort(byDateDesc((s) => s.publishedAt)),
     leads,
     // There is no CRM connection yet: duplicate checks run in the database
     // (approve_lead_for_crm) against this workspace's approved leads.
@@ -84,7 +89,8 @@ export function assembleState(d: Loaded): DemoStoreState {
       .sort(byDateDesc((v) => v.timestamp)),
     aiAnalyses: (d.analyses as AnalysisRow[])
       .map(mapAnalysis)
-      .filter((a): a is NonNullable<typeof a> => a !== null),
+      .filter((a): a is NonNullable<typeof a> => a !== null)
+      .sort(byDateDesc((a) => a.analyzedAt)),
     notifications: (d.notifications as NotificationRow[])
       .map(mapNotification)
       .sort(byDateDesc((n) => n.createdAt)),

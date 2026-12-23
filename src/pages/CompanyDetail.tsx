@@ -273,7 +273,7 @@ export const CompanyDetail: React.FC = () => {
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
                       <span>
-                        <strong className="text-slate-800">{prof?.fullName}</strong> · {c.platform} · {c.category}
+                        <strong className="text-slate-800">{prof?.fullName}</strong> · {c.platform} · {c.category ?? 'Awaiting AI'}
                       </span>
                       <span className="tabular-nums">{formatDateTime(c.createdAt)}</span>
                     </div>

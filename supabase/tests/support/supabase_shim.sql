@@ -78,3 +78,14 @@ grant usage on schema public to anon, authenticated, service_role;
 alter default privileges for role postgres in schema public grant all on tables    to anon, authenticated, service_role;
 alter default privileges for role postgres in schema public grant all on sequences to anon, authenticated, service_role;
 alter default privileges for role postgres in schema public grant all on functions to anon, authenticated, service_role;
+
+-- pg_cron is not part of plain PostgreSQL. This records what would be scheduled; it never runs anything.
+create schema if not exists cron;
+create table if not exists cron.job (jobid bigint generated always as identity, jobname text unique, schedule text, command text);
+create or replace function cron.schedule(job_name text, schedule text, command text) returns bigint
+language sql as $$
+  insert into cron.job (jobname, schedule, command) values ($1, $2, $3)
+  on conflict (jobname) do update set schedule = excluded.schedule, command = excluded.command returning jobid
+$$;
+create or replace function cron.unschedule(job_name text) returns boolean
+language sql as $$ delete from cron.job where jobname = $1 returning true $$;

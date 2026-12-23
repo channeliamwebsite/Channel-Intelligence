@@ -486,6 +486,13 @@
     // },
   },
 
+  // The functions verify the caller themselves (signed-in user, or our own secret key).
+  // The gateway check only understands legacy keys, so it is off.
+  "functions": {
+    "youtube-sync": { "verify_jwt": false },
+    "classify-comments": { "verify_jwt": false }
+  },
+
   "analytics": {
     "enabled": true,
     "port": 55327,

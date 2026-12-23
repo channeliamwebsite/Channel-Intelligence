@@ -744,8 +744,8 @@ export const ProfileDetail: React.FC = () => {
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
                         <span>
-                          <strong className="text-slate-700">{c.platform}</strong> · {c.category} ·{' '}
-                          Intent: {c.businessIntent}
+                          <strong className="text-slate-700">{c.platform}</strong> · {c.category ?? 'Awaiting AI'} ·{' '}
+                          Intent: {c.businessIntent ?? '—'}
                         </span>
                         <span className="tabular-nums">{formatDateTime(c.createdAt)}</span>
                       </div>

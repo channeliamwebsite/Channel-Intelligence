@@ -135,6 +135,9 @@ export const analyticsService = {
       'Facebook Posts': { leads: new Set(), comments: 0 },
       'Meta Campaigns': { leads: new Set(), comments: 0 },
     };
+    if (state.contentSources.some((s) => s.sourceType === 'YouTube Video')) {
+      sourceBuckets['YouTube Videos'] = { leads: new Set(), comments: 0 };
+    }
     const sourceById = new Map(state.contentSources.map((s) => [s.id, s]));
     filteredComments.forEach((c) => {
       const src = sourceById.get(c.contentSourceId);
@@ -145,6 +148,7 @@ export const analyticsService = {
       else if (src.sourceType === 'Facebook Post') key = 'Facebook Posts';
       else if (src.sourceType === 'Meta Campaign') key = 'Meta Campaigns';
       else if (src.sourceType === 'YouTube Business Story') key = 'YouTube Editorial';
+      else if (src.sourceType === 'YouTube Video') key = 'YouTube Videos';
 
       sourceBuckets[key].comments += 1;
       if (c.isBusinessRelevant && c.commenterId) {
@@ -332,7 +336,7 @@ export const analyticsService = {
       .map((c) => ({
         id: c.id,
         title: c.commentText.slice(0, 72) + (c.commentText.length > 72 ? '…' : ''),
-        subtitle: `${c.platform} · ${c.category}`,
+        subtitle: `${c.platform} · ${c.category ?? 'Awaiting AI'}`,
         route: `/comments?commentId=${c.id}`,
       }));
 

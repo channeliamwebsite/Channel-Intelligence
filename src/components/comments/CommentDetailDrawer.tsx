@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { Comment } from '../../types';
 import {
+  aiAnalysisService,
   commentService,
   contentSourceService,
   leadService,
@@ -48,8 +49,8 @@ export const CommentDetailDrawer: React.FC<CommentDetailDrawerProps> = ({
   onFilterRelated,
 }) => {
   const { notify } = useToast();
-  const { guard } = usePermissions();
-  const { run } = useActionRunner();
+  const { can, guard } = usePermissions();
+  const { run, pending } = useActionRunner();
 
   if (!comment) return null;
 
@@ -63,6 +64,8 @@ export const CommentDetailDrawer: React.FC<CommentDetailDrawerProps> = ({
       : undefined;
   const source = contentSourceService.getById(comment.contentSourceId);
   const relatedComments = commentService.getRelatedComments(comment.id);
+  const pendingAi = comment.processingStatus === 'Pending Classification';
+  const analysis = isLive && !pendingAi ? aiAnalysisService.getForTarget('comment', comment.id)[0] : undefined;
   const existingLead = profile ? leadService.getByProfileId(profile.id) : undefined;
 
   const handleToggleRelevant = async (relevant: boolean) => {
@@ -123,6 +126,18 @@ export const CommentDetailDrawer: React.FC<CommentDetailDrawerProps> = ({
     );
   };
 
+  const handleErase = async () => {
+    if (!guard('erasePerson') || !identity) return;
+    const what = profile
+      ? `${profile.fullName}'s profile, lead, evidence, linked accounts and comments`
+      : `${identity.displayName}'s account and all their comments`;
+    if (!window.confirm(`Permanently delete ${what}? This cannot be undone, and later syncs will not import them again.`)) return;
+    const ok = await run('Not erased', () => actions.eraseCommenter(identity.id, profile?.id ?? null).then(() => true));
+    if (!ok) return;
+    onClose();
+    notify('Commenter erased', 'Their data was deleted and will not be imported again.', 'success');
+  };
+
   const activeSignals = [
     comment.signals.partnershipInterest && 'Partnership Interest',
     comment.signals.sponsorshipInterest && 'Sponsorship Interest',
@@ -172,6 +187,11 @@ export const CommentDetailDrawer: React.FC<CommentDetailDrawerProps> = ({
             <p className="text-sm text-slate-800 leading-relaxed bg-slate-50 border border-slate-200 rounded-md p-3.5">
               &ldquo;{comment.commentText}&rdquo;
             </p>
+            {comment.removedFromSourceAt && (
+              <p className="mt-2 text-xs text-amber-700">
+                No longer found on {comment.platform} (checked {formatDateTime(comment.removedFromSourceAt)}).
+              </p>
+            )}
             {source && (
               <div className="mt-2.5 flex items-center justify-between gap-2 text-xs text-slate-500">
                 <div className="truncate">
@@ -202,7 +222,7 @@ export const CommentDetailDrawer: React.FC<CommentDetailDrawerProps> = ({
                         {identity.displayName}
                       </div>
                       <div className="text-xs text-slate-500 font-mono truncate">
-                        {identity.username} · ID: {identity.platformUserId}
+                        {identity.username}{identity.platformUserId && ` · ID: ${identity.platformUserId}`}
                       </div>
                     </div>
                   </div>
@@ -213,15 +233,17 @@ export const CommentDetailDrawer: React.FC<CommentDetailDrawerProps> = ({
                 )}
                 <div className="mt-2.5 flex items-center justify-between text-[11px] text-slate-500">
                   <span>Platform: {identity.platform}</span>
-                  <a
-                    href={toSafeExternalUrl(identity.publicProfileUrl)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-blue-600 hover:underline"
-                  >
-                    Public Profile URL
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
+                  {identity.publicProfileUrl && (
+                    <a
+                      href={toSafeExternalUrl(identity.publicProfileUrl)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-blue-600 hover:underline"
+                    >
+                      Public Profile URL
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
                 </div>
               </div>
             )}
@@ -304,6 +326,24 @@ export const CommentDetailDrawer: React.FC<CommentDetailDrawerProps> = ({
               <span className="text-[11px] text-slate-400">{isLive ? 'AI Inferred' : 'AI Inferred · Demo'}</span>
             </div>
 
+            {pendingAi && (
+              <p className="text-xs text-slate-600 border border-slate-200 rounded-md p-3.5">
+                Not classified yet. Start AI classification on the Sources page.
+              </p>
+            )}
+            {analysis && (
+              <div className="text-xs text-slate-700 border border-slate-200 rounded-md p-3.5 space-y-1">
+                <p>{analysis.summary}</p>
+                <p className="text-[11px] text-slate-500">
+                  AI suggestion, not a verified fact · {analysis.confidence}% confidence · {analysis.modelLabel} · {formatDateTime(analysis.analyzedAt)}
+                </p>
+                {analysis.extractedSignals.length > 0 && (
+                  <p><span className="text-slate-500">Possible lead indicators: </span>{analysis.extractedSignals.join(' · ')}</p>
+                )}
+              </div>
+            )}
+
+            {!pendingAi && (<>
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div>
                 <div className="text-slate-500">AI Category</div>
@@ -354,15 +394,18 @@ export const CommentDetailDrawer: React.FC<CommentDetailDrawerProps> = ({
                     : 'None extracted'}
                 </span>
               </div>
-              <div className="bg-blue-50/60 border border-blue-100 rounded-md p-3">
-                <div className="text-[11px] font-semibold text-blue-800">
-                  Suggested Channeliam Opportunity
+              {comment.suggestedOpportunity && (
+                <div className="bg-blue-50/60 border border-blue-100 rounded-md p-3">
+                  <div className="text-[11px] font-semibold text-blue-800">
+                    Suggested Channeliam Opportunity
+                  </div>
+                  <div className="text-xs text-slate-800 mt-0.5">
+                    {comment.suggestedOpportunity}
+                  </div>
                 </div>
-                <div className="text-xs text-slate-800 mt-0.5">
-                  {comment.suggestedOpportunity}
-                </div>
-              </div>
+              )}
             </div>
+            </>)}
           </div>
 
           {/* Related Comments */}
@@ -399,7 +442,7 @@ export const CommentDetailDrawer: React.FC<CommentDetailDrawerProps> = ({
                   >
                     <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
                       <span>
-                        {rel.platform} · {rel.category}
+                        {rel.platform} · {rel.category ?? 'Awaiting AI'}
                       </span>
                       <span className="tabular-nums">{formatDateTime(rel.createdAt)}</span>
                     </div>
@@ -409,6 +452,20 @@ export const CommentDetailDrawer: React.FC<CommentDetailDrawerProps> = ({
               </div>
             )}
           </div>
+
+          {isLive && identity && can('erasePerson') && (
+            <div className="border-t border-slate-200 pt-5 flex items-center justify-between gap-3">
+              <p className="text-xs text-slate-500">If this person asks for their data to be deleted, erase it here.</p>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => void handleErase()}
+                className="px-2.5 py-1.5 rounded-md text-xs font-medium bg-white border border-red-200 text-red-700 hover:bg-red-50 disabled:opacity-50 whitespace-nowrap"
+              >
+                Erase commenter
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Drawer Action Footer */}
@@ -434,6 +491,7 @@ export const CommentDetailDrawer: React.FC<CommentDetailDrawerProps> = ({
             </button>
           </div>
           <div className="flex items-center gap-2">
+            {!pendingAi && (<>
             <button
               type="button"
               onClick={() => handleToggleRelevant(true)}
@@ -458,6 +516,7 @@ export const CommentDetailDrawer: React.FC<CommentDetailDrawerProps> = ({
               <XCircle className="h-3.5 w-3.5" />
               Irrelevant
             </button>
+            </>)}
             {identity && (
               <button
                 type="button"

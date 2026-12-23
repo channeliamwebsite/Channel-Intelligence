@@ -8,7 +8,7 @@ import { getSupabase, isSupabaseConfigured } from '../lib/supabase';
 import { createEmptyState, demoRepository } from '../services/demoRepository';
 import { LiveContext, type LiveContextValue } from '../services/liveContext';
 import { AUTH_EXPIRED_EVENT } from '../services/actions';
-import { DOMAINS, fetchers, keys, setActiveWorkspace, type Domain } from './api';
+import { DOMAINS, fetchers, keys, RECENT_ROWS, setActiveWorkspace, type Domain } from './api';
 import { assembleState } from './assemble';
 import { isAuthError, toAppError } from './errors';
 import { queryClient } from './queryClient';
@@ -123,6 +123,11 @@ const LiveWorkspace: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     return () => window.removeEventListener(AUTH_EXPIRED_EVENT, recoverSession);
   }, [recoverSession]);
 
+  // Known exactly from the sources, however many comments are loaded.
+  const loadedComments = (results[DOMAINS.indexOf('comments')].data as unknown[] | undefined)?.length ?? 0;
+  const totalComments = ((results[DOMAINS.indexOf('sources')].data as { comments_collected: number }[] | undefined) ?? [])
+    .reduce((sum, s) => sum + (s.comments_collected ?? 0), 0);
+
   const members = (results[DOMAINS.indexOf('members')].data as WorkspaceMemberRow[] | undefined) ?? [];
   const context = useMemo<LiveContextValue | null>(
     () =>
@@ -182,6 +187,11 @@ const LiveWorkspace: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             <RefreshCw className="h-3 w-3" /> Retry
           </button>
         </div>
+      )}
+      {loadedComments >= RECENT_ROWS && totalComments > loadedComments && (
+        <p className="mb-3 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600" role="note">
+          This workspace has {totalComments.toLocaleString()} comments. Lists and charts use the newest {RECENT_ROWS.toLocaleString()}; choose a video as the source in Comments to see its older ones.
+        </p>
       )}
       {children}
     </LiveContext.Provider>
