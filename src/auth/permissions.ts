@@ -20,6 +20,7 @@ export type Capability =
   | 'export'
   | 'markCommentRelevance'
   | 'linkIdentity'
+  | 'erasePerson'
   | 'editProfile'
   | 'addResearch'
   | 'runResearch'
@@ -41,6 +42,7 @@ export const PERMISSIONS: Record<Capability, readonly WorkspaceRole[]> = {
   export: ALL,
   markCommentRelevance: EDITORS,
   linkIdentity: ['owner', 'admin', 'analyst'],
+  erasePerson: ['owner', 'admin'],
   editProfile: EDITORS,
   addResearch: EDITORS,
   runResearch: EDITORS,
@@ -62,6 +64,7 @@ export const CAPABILITY_LABELS: Record<Capability, string> = {
   export: 'export data',
   markCommentRelevance: 'change comment relevance',
   linkIdentity: 'link or unlink social identities',
+  erasePerson: 'erase a person',
   editProfile: 'edit profiles',
   addResearch: 'add research notes',
   runResearch: 'run or retry research',

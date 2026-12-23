@@ -115,7 +115,9 @@ export function fakeYouTube(videos: FakeVideo[], o: { pageSize?: number; inline?
       case '/playlistItems':
         return { body: page(videos.map((v) => ({ contentDetails: { videoId: v.id, videoPublishedAt: `${v.date}T10:00:00Z` } })), q) };
       case '/videos':
-        return { body: { items: videos.filter((v) => q.get('id')!.split(',').includes(v.id)).map((v) => ({
+        return { body: { items: videos.filter((v) => q.get('id')!.split(',').includes(v.id))
+          // A video deleted during the sync: listed at first, gone when asked for alone.
+          .filter((v) => q.get('id')!.includes(',') || v.error?.()?.status !== 404).map((v) => ({
           id: v.id, snippet: { title: `Video ${v.id}`, description: 'd', channelId: CHANNEL, channelTitle: 'Test Channel', publishedAt: `${v.date}T10:00:00Z`, thumbnails: { medium: { url: 'https://i.ytimg.com/x.jpg' } } },
           statistics: { viewCount: '100', ...(v.comments ? { commentCount: String(v.comments.reduce((n, c) => n + 1 + (c.replies?.length ?? 0), 0)) } : {}) },
         })) } };

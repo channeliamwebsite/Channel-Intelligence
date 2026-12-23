@@ -32,6 +32,9 @@ export function parseChannelInput(input: string): { id: string } | { forHandle: 
   throw new ApiError('invalid_channel', 'Enter a channel ID (it starts with "UC" and has 24 characters) or an @handle.');
 }
 
+export const accessDenied = () => new ApiError('access_denied',
+  'YouTube refused this API key or its Google Cloud project. Check the project in Google Cloud for a suspension or a notice, then resume.');
+
 function toError(status: number, body: any): ApiError {
   const e = body?.error ?? {};
   const reasons = [
@@ -57,6 +60,8 @@ function toError(status: number, body: any): ApiError {
     return new ApiError('youtube_unavailable', 'YouTube is temporarily unavailable or limiting requests.', true);
   }
   if (status === 404) return new ApiError('not_found', 'YouTube could not find this item.');
+  // Google names the cause of a refusal that concerns the project or key (suspended, billing, not allowed).
+  if (status === 403 && (e.details ?? []).some((x: any) => x?.reason)) return accessDenied();
   if (status === 403) return new ApiError('forbidden', 'YouTube does not allow access to this item (private or restricted).');
   return new ApiError('youtube_error', `YouTube refused the request (status ${status}).`);
 }

@@ -60,6 +60,12 @@ export const actions = {
     if (isLive) await (await live()).loadSourceComments(sourceId);
   },
 
+  /** Live only (owners and admins): deletes a commenter for good. */
+  async eraseCommenter(identityId: string, profileId: string | null): Promise<void> {
+    if (!isLive) throw new AppError('invalid', 'Erasing a commenter is only available with live data.');
+    await (await live()).eraseCommenter(identityId, profileId);
+  },
+
   // ---------------------------------------------------------------- content sources
   async addContentSource(payload: SourcePayload): Promise<void> {
     if (!isLive) {

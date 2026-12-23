@@ -9,10 +9,26 @@
  */
 import { ApiError } from './errors.ts';
 import { DbError, DEFAULT_LIMITS, type Rpc, type Run, type SliceLimits, type SliceResult } from './jobs.ts';
-import type { YouTubeClient } from './youtube.ts';
+import { accessDenied, type YouTubeClient } from './youtube.ts';
 
 /** Problems that would hit every video, so the whole job stops. */
-const STOPS_JOB = new Set(['quota_exhausted', 'invalid_key', 'api_not_enabled']);
+const STOPS_JOB = new Set(['quota_exhausted', 'invalid_key', 'api_not_enabled', 'access_denied']);
+
+/**
+ * "Not found" or "forbidden" for a video's comments can mean the video, or the whole API key.
+ * Closing a video leads to its data being deleted, so ask YouTube about the video itself first.
+ */
+async function explainRefusal(yt: YouTubeClient, videoId: string, refusal: ApiError): Promise<ApiError> {
+  try {
+    if ((await yt.videos([videoId])).length === 0) return new ApiError('video_gone', 'This video is no longer available on YouTube.');
+  } catch (error) {
+    if (error instanceof ApiError) return error.code === 'forbidden' ? accessDenied() : error;
+    throw error;
+  }
+  return refusal.code === 'forbidden'
+    ? new ApiError('comments_disabled', "YouTube does not allow reading this video's comments.")
+    : new ApiError('youtube_error', "YouTube could not return this video's comments.");
+}
 
 export async function runSyncSlice(rpc: Rpc, yt: YouTubeClient, run: Run, limits: SliceLimits = DEFAULT_LIMITS): Promise<SliceResult> {
   const job = { p_run: run.id, p_lease: run.lease };
@@ -39,7 +55,7 @@ export async function runSyncSlice(rpc: Rpc, yt: YouTubeClient, run: Run, limits
         await rpc('release_ingestion_run', job);
         return 'continue';
       }
-      // A step uses at most two calls of up to three attempts each.
+      // A step uses at most two calls of up to three attempts each (a refused call is not retried).
       if (run.quota_left - yt.calls < 6) {
         return await finish('quota_budget', "This workspace's daily YouTube budget is used up. Resume after midnight Pacific time.");
       }
@@ -95,8 +111,10 @@ export async function runSyncSlice(rpc: Rpc, yt: YouTubeClient, run: Run, limits
           });
         }
         failuresInARow = 0;
-      } catch (error) {
-        if (!(error instanceof ApiError)) throw error;
+      } catch (caught) {
+        if (!(caught instanceof ApiError)) throw caught;
+        const error = cursor.phase === 'comments' && cursor.source_id && ['not_found', 'forbidden'].includes(caught.code)
+          ? await explainRefusal(yt, cursor.video_id, caught) : caught;
         if (STOPS_JOB.has(error.code)) return await finish(error.code, error.message);
 
         if (error.code === 'invalid_page' && (cursor.page || cursor.threads?.length)) {
@@ -111,7 +129,7 @@ export async function runSyncSlice(rpc: Rpc, yt: YouTubeClient, run: Run, limits
             error.code === 'not_found' ? "The channel's video list was not found. The channel may be closed." : error.message);
         }
         if (error.code === 'comments_disabled') await closeVideo('comments_disabled', error.message);
-        else if (error.code === 'not_found' || error.code === 'forbidden') await closeVideo('unavailable', error.message);
+        else if (error.code === 'video_gone') await closeVideo('unavailable', error.message);
         else {
           await closeVideo('failed', error.message);
           failuresInARow++;

@@ -148,6 +148,53 @@ test('a deleted comment is marked, an edited one is updated', async () => {
   assert.deepEqual([await t.count(), await t.count(`removed_from_source_at is not null and external_comment_id = 'B0'`), await t.count(`comment_text = 'edited'`)], [12, 1, 1]);
 });
 
+test('a refusal of the whole key or project stops the job and closes no video', async () => {
+  const suspended = { status: 403, body: { error: { code: 403, status: 'PERMISSION_DENIED', message: 'secret-detail', errors: [{ reason: 'forbidden' }], details: [{ reason: 'CONSUMER_SUSPENDED' }] } } };
+  // The second answer names no cause; then the check of the video itself is refused as well.
+  for (const refusal of [suspended, ytError(403, 'forbidden')]) {
+    let bad = false;
+    const t = await setup(VIDEOS(), { fail: () => (bad ? refusal : null) });
+    await t.sync();
+    bad = true;
+    const id = await t.user<string>('start_ingestion_run', { p_workspace: t.ws, p_kind: 'youtube_sync', p_params: { full_refresh: true } });
+    // Past the video list, so the refusal hits the comments.
+    await sql(`update public.ingestion_runs set cursor = '{"phase":"comments"}' where id = '${id}'`);
+    const run = await t.work(id);
+    assert.deepEqual([run.status, run.outcome_code], ['failed', 'access_denied']);
+    assert.doesNotMatch(run.error, /secret-detail/);
+    assert.equal(await t.status('video000001'), 'in_progress');
+    assert.equal(await sql(`select count(*) from public.content_sources where workspace_id = '${t.ws}' and ingestion_status = 'unavailable'`), '0');
+    assert.equal(await t.count('removed_from_source_at is not null'), 0);
+  }
+});
+
+test('comments refused for one existing video: only that video is closed', async () => {
+  const videos = VIDEOS();
+  videos[0].error = () => ytError(403, 'forbidden');
+  const t = await setup(videos);
+  const run = await t.sync();
+  assert.deepEqual([run.status, await t.status('video000001'), await t.status('video000002')], ['succeeded', 'comments_disabled', 'complete']);
+});
+
+test('a video that is really gone: closed, its comments marked removed', async () => {
+  const videos = VIDEOS();
+  const t = await setup(videos);
+  await t.sync();
+  videos.splice(0, 1);
+  const run = await t.sync({ full_refresh: true });
+  assert.deepEqual([run.status, await t.status('video000001'), await t.count('removed_from_source_at is not null')], ['succeeded', 'unavailable', 10]);
+});
+
+test('an erased commenter does not come back with the next sync', async () => {
+  const t = await setup(VIDEOS());
+  await t.sync();
+  const id = await sql(`select id from public.social_identities where workspace_id = '${t.ws}' and platform_user_id = 'UC-x'`);
+  await t.user('erase_identity', { p_identity: id });
+  assert.equal(await t.count(), 11);
+  const run = await t.sync({ full_refresh: true });
+  assert.deepEqual([run.status, await t.count(), await t.count("external_comment_id = 'A'")], ['succeeded', 11, 0]);
+});
+
 test('cancelling stops the worker at its next write', async () => {
   const t = await setup(VIDEOS());
   const id = await t.user<string>('start_ingestion_run', { p_workspace: t.ws, p_kind: 'youtube_sync', p_params: {} });

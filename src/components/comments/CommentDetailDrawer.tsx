@@ -49,8 +49,8 @@ export const CommentDetailDrawer: React.FC<CommentDetailDrawerProps> = ({
   onFilterRelated,
 }) => {
   const { notify } = useToast();
-  const { guard } = usePermissions();
-  const { run } = useActionRunner();
+  const { can, guard } = usePermissions();
+  const { run, pending } = useActionRunner();
 
   if (!comment) return null;
 
@@ -124,6 +124,18 @@ export const CommentDetailDrawer: React.FC<CommentDetailDrawerProps> = ({
       `${identity.username} (${identity.platform}) linked to ${candidateProfile.fullName}.`,
       'success',
     );
+  };
+
+  const handleErase = async () => {
+    if (!guard('erasePerson') || !identity) return;
+    const what = profile
+      ? `${profile.fullName}'s profile, lead, evidence, linked accounts and comments`
+      : `${identity.displayName}'s account and all their comments`;
+    if (!window.confirm(`Permanently delete ${what}? This cannot be undone, and later syncs will not import them again.`)) return;
+    const ok = await run('Not erased', () => actions.eraseCommenter(identity.id, profile?.id ?? null).then(() => true));
+    if (!ok) return;
+    onClose();
+    notify('Commenter erased', 'Their data was deleted and will not be imported again.', 'success');
   };
 
   const activeSignals = [
@@ -440,6 +452,20 @@ export const CommentDetailDrawer: React.FC<CommentDetailDrawerProps> = ({
               </div>
             )}
           </div>
+
+          {isLive && identity && can('erasePerson') && (
+            <div className="border-t border-slate-200 pt-5 flex items-center justify-between gap-3">
+              <p className="text-xs text-slate-500">If this person asks for their data to be deleted, erase it here.</p>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => void handleErase()}
+                className="px-2.5 py-1.5 rounded-md text-xs font-medium bg-white border border-red-200 text-red-700 hover:bg-red-50 disabled:opacity-50 whitespace-nowrap"
+              >
+                Erase commenter
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Drawer Action Footer */}

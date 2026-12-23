@@ -183,7 +183,7 @@ const SyncPanel: React.FC = () => {
       {totals.needs_refresh > 0 && (
         <p className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
           <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
-          {totals.needs_refresh.toLocaleString()} comments were last checked more than 25 days ago. YouTube requires stored data to be refreshed or deleted within 30 days. Run a sync without dates.
+          {totals.needs_refresh.toLocaleString()} comments were last checked more than 25 days ago. They are deleted automatically after 28 days, because YouTube does not allow older copies. Run a sync without dates to keep them.
         </p>
       )}
     </section>

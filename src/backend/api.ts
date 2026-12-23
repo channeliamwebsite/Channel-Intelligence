@@ -124,8 +124,8 @@ export const fetchers: Record<Domain, () => Promise<unknown>> = {
     fetchAll<IdentityRow>('v_social_identities', '*', (q) => q.or('person_profile_id.not.is.null,candidate_profile_id.not.is.null')),
     fetchNewest<IdentityRow>('v_social_identities', '*', 'created_at'),
   ])),
-  comments: () => fetchAll<CommentRow>('v_comments',
-    'id,content_source_id,social_identity_id,parent_comment_id,interaction_type,comment_text,like_count,published_at,processing_status,category,sentiment,business_intent,editorial_relevance,partnership_interest,sponsorship_interest,event_interest,advisory_interest,industry,relevance_score,industry_keywords,suggested_opportunity,is_business_relevant,platform,commenter_id,related_comment_ids'),
+  // Never `related_comment_ids`: assemble.ts works out parent and replies from these rows.
+  comments: () => fetchNewest<CommentRow>('v_comments', COMMENT_COLUMNS, 'published_at'),
   profiles: () => fetchAll<ProfileRow>('v_person_profiles'),
   evidence: () => fetchAll<EvidenceRow>('profile_evidence',
     'id,person_profile_id,attribute_name,extracted_value,evidence_url,source_type,extracted_description,confidence,verification_status,origin,researched_at'),
@@ -219,6 +219,16 @@ export async function updateContentSource(id: string, u: Partial<Pick<ContentSou
 export async function setCommentRelevance(commentId: string, relevant: boolean): Promise<void> {
   await rpc('set_comment_relevance', { p_comment: commentId, p_relevant: relevant });
   await refresh('comments');
+}
+
+/**
+ * Deletes everything stored about a commenter and blocks later syncs from importing them
+ * again. A commenter linked to a person profile is erased together with that profile.
+ */
+export async function eraseCommenter(identityId: string, profileId: string | null): Promise<void> {
+  if (profileId) await rpc('erase_person', { p_profile: profileId });
+  else await rpc('erase_identity', { p_identity: identityId });
+  await refresh(...DOMAINS.filter((d) => d !== 'settings' && d !== 'members'));
 }
 
 export async function addCompanyResearch(companyId: string, note: string, url?: string): Promise<void> {
