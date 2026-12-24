@@ -1,6 +1,6 @@
 # Release checklist: restricted first YouTube import (migrations 0018 and 0019)
 
-Status on 2026-12-24: built and tested locally. **Not applied, not deployed, not merged.** No import has been run.
+Status on 2026-12-24: 0018 and 0019 are applied to production and `youtube-sync` version 2 is deployed. **The website is not merged yet.** No import has been run.
 
 ## What changes
 
@@ -39,18 +39,18 @@ An imported video that expires also loses its type and on/off setting. A later s
 
 Each step needs its own approval.
 
-1. **Back up, then apply 0018 and 0019 together.** Use the files of the commit that was tested, never commit `ea96cc2`: its 0018 lacks later fixes. Until step 2 is done, the live page's Sync Now is refused by the database.
-2. **Deploy `youtube-sync`.** Never before step 1: with the old database the video choice is ignored and the whole channel is imported.
-3. **Merge to `main`** (deploys the website). Never before step 1: the page reads a column that 0018 adds.
+1. **Done 2026-12-24.** **Back up, then apply 0018 and 0019 together.** Use the files of the commit that was tested, never commit `ea96cc2`: its 0018 lacks later fixes. Until step 2 is done, the live page's Sync Now is refused by the database.
+2. **Done 2026-12-24.** **Deploy `youtube-sync`.** Never before step 1: with the old database the video choice is ignored and the whole channel is imported.
+3. **Merge to `main`** (deploys the website). While `DRAFT` is true, `/privacy` shows only a short notice. Never before step 1: the page reads a column that 0018 adds.
 
 ## Checks after release (read-only)
 
-- [ ] `select pilot_mode, store_commenter_names, channel_synced_at from public.integrations where provider = 'youtube';` gives `true`, `false` and a date.
+- [x] `select pilot_mode, store_commenter_names, channel_synced_at from public.integrations where provider = 'youtube';` gives `true`, `false` and a date.
 - [ ] `select count(*) from audit.audit_log where table_name = 'integrations' and new_data ->> 'account_label' not in ('[not kept]');` gives 0.
 - [ ] The Sources page shows "Pilot import", with Include comments not ticked.
-- [ ] `select jobname, schedule, active from cron.job;` shows `youtube-data-expiry` and `nightly-cleanup`, both active.
+- [x] `select jobname, schedule, active from cron.job;` shows `youtube-data-expiry` and `nightly-cleanup`, both active.
 - [ ] Settings, Erasure list: the download works and the list is empty.
-- [ ] Still 0 jobs, videos, comments and accounts.
+- [x] Still 0 jobs, videos, comments and accounts.
 
 ## First import (separate approval, naming the videos)
 

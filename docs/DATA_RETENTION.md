@@ -1,6 +1,6 @@
 # What is kept, and for how long
 
-Status on 2026-12-24: built and tested locally in migrations 0018 and 0019. **Neither is in production.** The periods are proposals until the legal review.
+Status on 2026-12-24: built in migrations 0018 and 0019 and tested locally. Both have been in production since that day. The periods are proposals until the legal review.
 
 | Record | Kept for | Removed by |
 |---|---|---|

@@ -2,7 +2,7 @@
 
 A backup is a copy of the past. Restoring it also restores people we have erased since then, and YouTube data that has expired. This procedure removes both **before anyone uses the app again**.
 
-Status on 2026-12-24: practised locally with made-up people. It needs migration 0019, which is **not in production**. The owner still has to approve the periods and roles below.
+Status on 2026-12-24: practised locally with made-up people. Migration 0019, which it needs, has been in production since that day. The owner still has to approve the periods and roles below.
 
 ## 1. Backups: how they are made and kept
 
@@ -10,6 +10,10 @@ Status on 2026-12-24: practised locally with made-up people. It needs migration 
 |---|---|---|
 | Our own | `pg_dump` by the owner before every migration, in a folder outside the project | At most 30 days, then deleted by hand |
 | Supabase | Automatic, depending on the plan. **The project's plan is not confirmed** | Set by the plan |
+
+A backup of the Supabase database restores cleanly only into a Supabase database. Plain PostgreSQL refuses the column setting `pg_attver`; for a local rehearsal, write the backup out as SQL with `pg_restore -f` and remove the lines with `SET (pg_attver=`.
+
+The backup does not contain the sign-in accounts (`auth`) or the nightly jobs. A new project needs both set up again.
 
 Backups contain personal data. Keep them on an encrypted disk with access for the owner only. Never put them in the repository or a shared folder.
 
