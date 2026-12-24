@@ -21,7 +21,7 @@ import { analyticsService } from '../services';
 import { useRepositoryVersion } from '../hooks/useDemoStore';
 import { actions, useActionRunner } from '../services/actions';
 import { useToast } from '../components/common/ToastProvider';
-import { exportToCsv } from '../utils/formatters';
+import { EXPORT_NOTE, exportToCsv } from '../utils/formatters';
 
 const COLORS = ['#1E3A8A', '#2563EB', '#3B82F6', '#60A5FA', '#475569', '#94A3B8', '#CBD5E1'];
 
@@ -66,7 +66,7 @@ export const Analytics: React.FC = () => {
       ],
       rows,
     );
-    notify('Analytics report exported', `Exported performance summary for ${rows.length} content sources.`, 'success');
+    notify('Analytics report exported', `Exported performance summary for ${rows.length} content sources.${EXPORT_NOTE}`, 'success');
   };
 
   return (

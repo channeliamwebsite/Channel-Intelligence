@@ -14,6 +14,7 @@ import { actions, isLive, useActionRunner } from '../services/actions';
 
 // Live mode only; lazy so demo builds never load the Supabase client.
 const LiveTeamPanel = lazy(() => import('../components/settings/LiveTeamPanel'));
+const ErasureListPanel = lazy(() => import('../components/settings/ErasureListPanel'));
 import { Avatar } from '../components/common/Avatar';
 import { useToast } from '../components/common/ToastProvider';
 import { usePermissions } from '../auth/usePermissions';
@@ -32,7 +33,7 @@ const BACKEND_SERVICES_READY = [
 export const Settings: React.FC = () => {
   const version = useRepositoryVersion();
   const { notify } = useToast();
-  const { guard } = usePermissions();
+  const { can, guard } = usePermissions();
   const { run, pending } = useActionRunner();
 
   const [form, setForm] = useState<WorkspaceSettings>(() => workspaceService.getSettings());
@@ -391,6 +392,11 @@ export const Settings: React.FC = () => {
       </div>
 
       {/* Reset Demo Data Control (demo mode only: live data is never reset from the browser) */}
+      {isLive && can('erasePerson') && (
+        <Suspense fallback={null}>
+          <ErasureListPanel />
+        </Suspense>
+      )}
       {!isLive && (
       <section className="bg-white border border-slate-200 rounded-lg p-5 flex flex-wrap items-center justify-between gap-4">
         <div>

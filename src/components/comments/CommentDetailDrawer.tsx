@@ -135,7 +135,7 @@ export const CommentDetailDrawer: React.FC<CommentDetailDrawerProps> = ({
     const ok = await run('Not erased', () => actions.eraseCommenter(identity.id, profile?.id ?? null).then(() => true));
     if (!ok) return;
     onClose();
-    notify('Commenter erased', 'Their data was deleted and will not be imported again.', 'success');
+    notify('Commenter erased', 'Their data was deleted and will not be imported again. Now download a new erasure list in Settings.', 'success');
   };
 
   const activeSignals = [
