@@ -4,8 +4,10 @@ import { Link } from 'react-router-dom';
 /**
  * NOT APPROVED FOR PUBLICATION.
  * Set LEGAL_NAME and CONTACT once confirmed. Set DRAFT to false only after legal review.
+ * While DRAFT is true, built sites show a short notice instead; the text shows only in local development.
  */
 const DRAFT = true;
+const SHOW_TEXT = !DRAFT || import.meta.env.DEV;
 /** Provisional: named by the owner and found in public company listings. To be confirmed in the legal review. */
 const LEGAL_NAME: string | null = 'Likes and Shares Private Limited';
 /** Shown as the address for privacy requests. Set only once the mailbox exists and is read. */
@@ -22,7 +24,20 @@ const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title
   </section>
 );
 
-export const Privacy: React.FC = () => (
+const NotReady: React.FC = () => (
+  <div className="min-h-screen bg-[#F8FAFC] px-4 py-10">
+    <main className="max-w-2xl mx-auto bg-white border border-slate-200 rounded-lg p-6 space-y-3 text-xs text-slate-700 leading-relaxed">
+      <Link to="/" className={LINK}>Back to the app</Link>
+      <h1 className="text-lg font-semibold text-slate-900">Privacy Policy</h1>
+      <p>Our privacy policy is being prepared and will be published here.</p>
+      <p>This app uses YouTube API Services. See the <Ext href="https://www.youtube.com/t/terms">YouTube Terms of Service</Ext> and the <Ext href="https://policies.google.com/privacy">Google Privacy Policy</Ext>.</p>
+    </main>
+  </div>
+);
+
+export const Privacy: React.FC = () => (SHOW_TEXT ? <PolicyText /> : <NotReady />);
+
+const PolicyText: React.FC = () => (
   <div className="min-h-screen bg-[#F8FAFC] px-4 py-10">
     <main className="max-w-2xl mx-auto bg-white border border-slate-200 rounded-lg p-6 space-y-6 text-xs text-slate-700 leading-relaxed">
       <div>
