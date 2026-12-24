@@ -1,4 +1,4 @@
-# Release checklist: restricted first YouTube import (migration 0018)
+# Release checklist: restricted first YouTube import (migrations 0018 and 0019)
 
 Status on 2026-12-24: built and tested locally. **Not applied, not deployed, not merged.** No import has been run.
 
@@ -16,6 +16,9 @@ Status on 2026-12-24: built and tested locally. **Not applied, not deployed, not
 | Erasing a commenter also deletes the replies to their comments | `erase_person`, `erase_identity`, `upsert_youtube_comments` |
 | The audit log keeps no YouTube names, titles, figures, IDs or error messages. Existing copies of the channel details are removed | `audit.log_change`, one update in 0018 |
 
+| Old notifications, import jobs, log entries and error messages are removed every night ([periods](DATA_RETENTION.md)) | `purge_old_records` (0019) |
+| Erased people can be removed again after a [restored backup](BACKUP_RESTORATION_PRIVACY_PROCEDURE.md) | `after_restore`, `get_erasure_list` (0019) |
+
 Two switches on `public.integrations`, `pilot_mode` (on) and `store_commenter_names` (off), control this. No page or function changes them. Ending the pilot needs a new migration.
 
 Not covered: a comment's text can itself name someone. The limit is per import, so several imports can add up to more than 100. Videos typed in by a member keep their ID.
@@ -26,7 +29,9 @@ An imported video that expires also loses its type and on/off setting. A later s
 
 ## Before release (owner)
 
-- [ ] Approve the wording in `src/pages/Privacy.tsx`, set `CONTACT`, then set `DRAFT` to `false`.
+- [ ] Legal review of `src/pages/Privacy.tsx`: company name, periods, YouTube processing.
+- [ ] Create the mailbox privacy@channeliam.com and name who reads it. Test it, then set `CONTACT`. Only after both, set `DRAFT` to `false`.
+- [ ] Approve the periods and roles in the two documents linked above.
 - [ ] Decide the open policy questions (consent for stored comments, individual commenters as leads, YouTube's amendment for sentiment and categories).
 - [ ] Choose the exact video or videos and note their publish dates.
 
@@ -34,7 +39,7 @@ An imported video that expires also loses its type and on/off setting. A later s
 
 Each step needs its own approval.
 
-1. **Back up, then apply 0018.** Until step 2 is done, the live page's Sync Now is refused by the database.
+1. **Back up, then apply 0018 and 0019 together.** Use the files of the commit that was tested, never commit `ea96cc2`: its 0018 lacks later fixes. Until step 2 is done, the live page's Sync Now is refused by the database.
 2. **Deploy `youtube-sync`.** Never before step 1: with the old database the video choice is ignored and the whole channel is imported.
 3. **Merge to `main`** (deploys the website). Never before step 1: the page reads a column that 0018 adds.
 
@@ -43,6 +48,8 @@ Each step needs its own approval.
 - [ ] `select pilot_mode, store_commenter_names, channel_synced_at from public.integrations where provider = 'youtube';` gives `true`, `false` and a date.
 - [ ] `select count(*) from audit.audit_log where table_name = 'integrations' and new_data ->> 'account_label' not in ('[not kept]');` gives 0.
 - [ ] The Sources page shows "Pilot import", with Include comments not ticked.
+- [ ] `select jobname, schedule, active from cron.job;` shows `youtube-data-expiry` and `nightly-cleanup`, both active.
+- [ ] Settings, Erasure list: the download works and the list is empty.
 - [ ] Still 0 jobs, videos, comments and accounts.
 
 ## First import (separate approval, naming the videos)
@@ -52,4 +59,4 @@ Each step needs its own approval.
 
 ## Going back
 
-`supabase/rollback/0018_down.sql` restores the previous functions, **including the unlimited import**. Disconnect the channel first.
+Run `supabase/rollback/0019_down.sql` first, then `0018_down.sql`. The website must go back too: its Settings page calls a function of 0019. `0018_down.sql` restores the previous functions, **including the unlimited import**. Disconnect the channel first.

@@ -163,7 +163,7 @@ select tests.ok((select count(*) = 1 from public.social_identities where workspa
   and not exists (select 1 from private.erased_identities where workspace_id = '10000000-0000-0000-0000-000000000002'), 'erasing Asha in workspace one leaves workspace two alone');
 
 -- ============================================================ 5. schedule (0017)
-select tests.ok((select count(*) = 1 and min(schedule) = '30 20 * * *' and min(command) = 'select private.purge_expired_youtube_data()' from cron.job), 'exactly one job, once a day');
+select tests.ok((select count(*) = 1 and min(schedule) = '30 20 * * *' and min(command) = 'select private.purge_expired_youtube_data()' from cron.job where jobname <> 'nightly-cleanup'), 'exactly one job, once a day');
 
 -- ============================================================ 6. speed: 4,000 comments, page of 1,000
 set local session_replication_role = replica;
