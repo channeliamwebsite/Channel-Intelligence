@@ -10,6 +10,8 @@ insert into auth.users (id, email, email_confirmed_at) values
 reset role;
 insert into public.workspaces (id, name, slug) values
   ('10000000-0000-0000-0000-000000000001', 'One', 'one'), ('10000000-0000-0000-0000-000000000002', 'Two', 'two');
+-- These tests cover the full import. Pilot mode (0018) has its own file.
+update public.integrations set pilot_mode = false, store_commenter_names = true where provider = 'youtube';
 insert into public.workspace_members (workspace_id, user_id, role) values
   ('10000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000a', 'owner'),
   ('10000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000e', 'analyst'),
@@ -105,7 +107,7 @@ update public.social_identities set created_at = now() - interval '29 days';
 update public.content_sources set metadata_synced_at = now() - interval '29 days', source_type = 'YouTube Interview';
 delete from audit.audit_log;
 select tests.ok(private.purge_expired_youtube_data() -> '10000000-0000-0000-0000-000000000001'
-                = '{"comments":2,"identities":1,"identities_cleared":1,"videos_cleared":1}', 'expired data is deleted');
+                = '{"comments":2,"identities":1,"identities_cleared":1,"videos_cleared":1,"channels_cleared":0}', 'expired data is deleted');
 select tests.rows($$select count(*) from public.comments$$, 1, 'a comment that never came from the API stays');
 select tests.rows($$select count(*) from public.ai_analyses$$, 0, 'AI results go with their comment');
 select tests.ok((select username = 'expired' and person_profile_id is not null and match_status in ('Confirmed', 'Manually linked') from public.social_identities where platform_user_id = 'UCasha'), 'a link made by a person stays, without the name');
@@ -152,7 +154,7 @@ insert into public.comments (workspace_id, content_source_id, social_identity_id
   ('10000000-0000-0000-0000-000000000002', '50000000-0000-0000-0000-000000000002', '60000000-0000-0000-0000-000000000002', 'comment', 'insta', 'x', now() - interval '1 year', now() - interval '90 days');
 create temp table one_before on commit drop as select id from public.comments where workspace_id = '10000000-0000-0000-0000-000000000001';
 select tests.ok(private.purge_expired_youtube_data() -> '10000000-0000-0000-0000-000000000002'
-                = '{"comments":1,"identities":0,"identities_cleared":0,"videos_cleared":0}', 'only what is past 28 days goes, not at the limit');
+                = '{"comments":1,"identities":0,"identities_cleared":0,"videos_cleared":0,"channels_cleared":0}', 'only what is past 28 days goes, not at the limit');
 select tests.ok((select array_agg(external_comment_id order by 1) = '{at-limit,insta}' from public.comments where workspace_id = '10000000-0000-0000-0000-000000000002'), 'Instagram data of any age stays');
 select tests.rows($$select count(*) from public.social_identities where workspace_id = '10000000-0000-0000-0000-000000000002' and platform = 'Instagram' and username in ('ig', 'quiet')$$, 2, 'Instagram accounts stay, names included');
 select tests.ok((select title = 'Reel' from public.content_sources where id = '50000000-0000-0000-0000-000000000002'), 'Instagram posts stay');
@@ -161,7 +163,7 @@ select tests.ok((select count(*) = 1 from public.social_identities where workspa
   and not exists (select 1 from private.erased_identities where workspace_id = '10000000-0000-0000-0000-000000000002'), 'erasing Asha in workspace one leaves workspace two alone');
 
 -- ============================================================ 5. schedule (0017)
-select tests.ok((select count(*) = 1 and min(schedule) = '30 20 * * *' and min(command) = 'select private.purge_expired_youtube_data()' from cron.job), 'exactly one job, once a day');
+select tests.ok((select count(*) = 1 and min(schedule) = '30 20 * * *' and min(command) = 'select private.purge_expired_youtube_data()' from cron.job where jobname <> 'nightly-cleanup'), 'exactly one job, once a day');
 
 -- ============================================================ 6. speed: 4,000 comments, page of 1,000
 set local session_replication_role = replica;

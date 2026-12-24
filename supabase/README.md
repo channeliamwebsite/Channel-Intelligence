@@ -7,11 +7,12 @@ Design: [docs/BACKEND_ARCHITECTURE.md](../docs/BACKEND_ARCHITECTURE.md), [docs/D
 | Path | Contents |
 |---|---|
 | `config.jsonc` | Local stack config: invite-only sign-up, TOTP MFA, 12-character passwords, `auto_expose_new_tables: false`, ports in the 553xx range (54321-54329 are used by other local projects on this machine) |
-| `migrations/` | Forward-only SQL migrations, 0001-0004 so far |
+| `migrations/` | Forward-only SQL migrations |
 | `tests/database/` | Plain-SQL tests, one file per migration (no pgTAP dependency) |
 | `tests/support/test_helpers.sql` | `tests.ok / throws / lives / rows / as_user / as_anon / as_service / finish` |
 | `tests/support/supabase_shim.sql` | **Test-only** stand-in for Supabase roles and `auth.*` on plain PostgreSQL. Never apply it to a Supabase project |
 | `scripts/run-db-tests.sh` | Recreates a throwaway database, applies migrations 0001..N, runs tests 0001..N |
+| `scripts/restore-drill.sh` | Practises the [restore procedure](../docs/BACKUP_RESTORATION_PRIVACY_PROCEDURE.md) on a local server with made-up people |
 | `scripts/check-enum-parity.mjs` | Checks database enums against `src/types` label by label (D4) |
 
 ## Running the tests

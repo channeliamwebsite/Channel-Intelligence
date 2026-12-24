@@ -34,7 +34,7 @@ if [ "$SHIM" = "--shim" ]; then
 fi
 
 for i in $(seq -f "%04g" 1 "$N"); do
-  m=$(ls "$HERE"/migrations/2026121900${i}_*.sql 2>/dev/null | head -1 || true)
+  m=$(ls "$HERE"/migrations/[0-9]*00${i}_*.sql 2>/dev/null | head -1 || true)
   [ -n "$m" ] || { echo "Missing migration $i" >&2; exit 1; }
   run -1 -f "$m"
   echo "· applied $(basename "$m")"

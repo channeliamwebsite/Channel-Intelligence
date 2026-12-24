@@ -16,7 +16,7 @@ import { VerificationLabel } from '../components/common/StatusText';
 import { ScoreCell } from '../components/common/ScoreMetric';
 import { EmptyState, PaginationBar } from '../components/common/TablePrimitives';
 import { useToast } from '../components/common/ToastProvider';
-import { exportToCsv, verificationStatusLabel } from '../utils/formatters';
+import { EXPORT_NOTE, exportToCsv, verificationStatusLabel } from '../utils/formatters';
 
 const CATEGORIES: ProfessionalCategory[] = [
   'CEO',
@@ -198,7 +198,7 @@ export const Profiles: React.FC = () => {
       ],
       rows,
     );
-    notify('Profiles exported', `Downloaded ${rows.length} consolidated professional profiles.`, 'success');
+    notify('Profiles exported', `Downloaded ${rows.length} consolidated professional profiles.${EXPORT_NOTE}`, 'success');
   };
 
   const metricCards = [

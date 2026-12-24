@@ -25,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { CURRENT_ANALYST } from '../../data/demoAssets';
+import { LegalLinks } from '../common/LegalLinks';
 import { RouteBoundary } from '../common/RouteBoundary';
 import { DataGate } from '../../backend/DataGate';
 import { actions, isLive, useActionRunner } from '../../services/actions';
@@ -771,6 +772,7 @@ export const AppShell: React.FC = () => {
             </DataGate>
           </RouteBoundary>
         </main>
+        <footer className="px-4 lg:px-6 pb-4 max-w-[1600px] w-full mx-auto"><LegalLinks prefix="This app uses YouTube API Services. See the" /></footer>
       </div>
     </div>
   );

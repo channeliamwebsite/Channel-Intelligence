@@ -114,7 +114,7 @@ const ConnectionCards: React.FC = () => {
       >
         {channelId && (
           <dl className="space-y-1.5 pt-3 border-t border-slate-100">
-            <Fact label="Channel">{yt.account_label}</Fact>
+            <Fact label="Channel">{yt.account_label ?? 'Name expired. Press Test Connection'}</Fact>
             <Fact label="Channel ID"><span className="font-mono text-[11px]">{channelId}</span></Fact>
             <Fact label="Last successful sync">{when(yt.last_synced_at)}</Fact>
             <Fact label="Last tested">{when(yt.last_tested_at)}</Fact>
@@ -125,6 +125,7 @@ const ConnectionCards: React.FC = () => {
         )}
         {showForm && (
           <form onSubmit={connect} className="space-y-2 pt-3 border-t border-slate-100 text-xs">
+            {!channelId && yt?.status_detail && <p className="text-slate-600">{yt.status_detail}</p>}
             <label htmlFor="yt-channel" className="block font-medium text-slate-700">Channel ID or @handle</label>
             <div className="flex flex-wrap gap-2">
               <input

@@ -18,6 +18,8 @@ export interface IntegrationState {
   status_detail: string | null;
   account_label: string | null;
   config: { channel_id?: string; handle?: string; thumbnail_url?: string; daily_quota_budget?: number };
+  /** Imports are limited to chosen videos and to the owner. Enforced by the database. */
+  pilot_mode: boolean;
   last_synced_at: string | null;
   last_tested_at: string | null;
   last_error: string | null;
@@ -62,7 +64,7 @@ async function fetchOverview(): Promise<Overview> {
     (check(await db.from('ingestion_runs').select(JOB_COLUMNS).eq('workspace_id', id).eq('kind', kind)
       .order('created_at', { ascending: false }).limit(1)) as JobRow[])[0] ?? null;
   const [integrations, sync, classification, totals] = await Promise.all([
-    db.from('integrations').select('provider,status,status_detail,account_label,config,last_synced_at,last_tested_at,last_error,quota_day,quota_units_used')
+    db.from('integrations').select('provider,status,status_detail,account_label,config,pilot_mode,last_synced_at,last_tested_at,last_error,quota_day,quota_units_used')
       .eq('workspace_id', id).in('provider', ['youtube', 'gemini']).then((r) => check(r) as unknown as IntegrationState[]),
     latest('youtube_sync'),
     latest('comment_classification'),
@@ -128,7 +130,18 @@ async function thenReload<T>(work: Promise<T>): Promise<T> {
   }
 }
 
-export interface SyncOptions { from?: string; to?: string; include_comments: boolean; full_refresh: boolean }
+export interface SyncOptions {
+  from?: string; to?: string; include_comments: boolean; full_refresh?: boolean; video_ids?: string[]; max_comments?: number;
+}
+
+/** The video ID from an ID or any usual YouTube link, or null. */
+export function parseVideoId(input: string): string | null {
+  const text = input.trim();
+  if (/^[A-Za-z0-9_-]{11}$/.test(text)) return text;
+  const link = text.match(
+    /^(?:https?:\/\/)?(?:(?:www\.|m\.)?youtube\.com\/(?:watch\?(?:[^#\s]*&)?v=|shorts\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})(?:$|[?&#/])/);
+  return link?.[1] ?? null;
+}
 
 export const youtubeApi = {
   connect: (channel: string) => thenReload(invoke<{ channel: { title: string } }>('youtube-sync', { action: 'connect', channel })),

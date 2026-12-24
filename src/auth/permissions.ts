@@ -28,6 +28,7 @@ export type Capability =
   | 'manageLeads'
   | 'approveCrm'
   | 'manageSources'
+  | 'runPilotImport'
   | 'manageSettings'
   | 'manageMembers'
   | 'manageOwners'
@@ -52,6 +53,7 @@ export const PERMISSIONS: Record<Capability, readonly WorkspaceRole[]> = {
   manageLeads: EDITORS,
   approveCrm: ['owner', 'admin', 'reviewer'],
   manageSources: ['owner', 'admin', 'analyst'],
+  runPilotImport: ['owner'],
   manageSettings: ['owner', 'admin'],
   manageMembers: ['owner', 'admin'],
   manageOwners: ['owner'],
@@ -72,6 +74,7 @@ export const CAPABILITY_LABELS: Record<Capability, string> = {
   manageLeads: 'manage leads',
   approveCrm: 'approve leads for CRM transfer',
   manageSources: 'manage content sources',
+  runPilotImport: 'run a YouTube import during the pilot',
   manageSettings: 'change workspace settings',
   manageMembers: 'manage team members',
   manageOwners: 'manage owners',

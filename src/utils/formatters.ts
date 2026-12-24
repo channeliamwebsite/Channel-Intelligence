@@ -1,4 +1,5 @@
 import { LeadPriority, VerificationStatus } from '../types';
+import { dataSource } from '../lib/runtimeConfig';
 
 export function getInitials(name: string): string {
   const parts = name
@@ -75,6 +76,25 @@ export function priorityDescription(priority: LeadPriority): string {
   }
 }
 
+/**
+ * Exported files are to be deleted within 2 days: YouTube data in them can already be
+ * 28 days old, and YouTube allows 30. The app cannot delete them, so the name says when.
+ */
+const EXPORT_KEEP_DAYS = 2;
+
+/** Live data only: adds the date by which the file must be deleted to its name. */
+export function exportFileName(name: string): string {
+  if (dataSource !== 'supabase') return name;
+  const d = new Date(Date.now() + EXPORT_KEEP_DAYS * 86_400_000);
+  const day = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+  return name.replace(/(\.csv)?$/, `_delete-by-${day}.csv`);
+}
+
+/** Live data only: reminder shown after an export. */
+export const EXPORT_NOTE = dataSource === 'supabase'
+  ? ` Delete the file within ${EXPORT_KEEP_DAYS} days. The app cannot delete it for you.`
+  : '';
+
 export function exportToCsv<T extends Record<string, unknown>>(
   filename: string,
   headers: { key: keyof T; label: string }[],
@@ -103,7 +123,7 @@ export function exportToCsv<T extends Record<string, unknown>>(
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.setAttribute('download', filename.endsWith('.csv') ? filename : `${filename}.csv`);
+  link.setAttribute('download', exportFileName(filename.endsWith('.csv') ? filename : `${filename}.csv`));
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

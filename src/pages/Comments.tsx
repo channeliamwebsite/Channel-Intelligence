@@ -31,7 +31,7 @@ import { ScoreCell } from '../components/common/ScoreMetric';
 import { EmptyState, PaginationBar, TableSkeleton } from '../components/common/TablePrimitives';
 import { CommentDetailDrawer } from '../components/comments/CommentDetailDrawer';
 import { useToast } from '../components/common/ToastProvider';
-import { exportToCsv, formatDate } from '../utils/formatters';
+import { EXPORT_NOTE, exportToCsv, formatDate } from '../utils/formatters';
 
 const COMMENT_CATEGORIES: CommentCategory[] = [
   'Business Interest',
@@ -275,7 +275,7 @@ export const Comments: React.FC = () => {
       ],
       rows,
     );
-    notify('CSV exported', `Downloaded ${rows.length} comments from Comment Intelligence.`, 'success');
+    notify('CSV exported', `Downloaded ${rows.length} comments from Comment Intelligence.${EXPORT_NOTE}`, 'success');
   };
 
   return (

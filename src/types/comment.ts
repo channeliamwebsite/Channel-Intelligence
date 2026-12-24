@@ -53,7 +53,7 @@ export interface ContentSource {
     viewCount: number | null;
     likeCount: number | null;
     commentCount: number | null;
-    ingestionStatus: 'not_synced' | 'in_progress' | 'complete' | 'comments_disabled' | 'unavailable' | 'failed';
+    ingestionStatus: 'not_synced' | 'in_progress' | 'complete' | 'limited' | 'comments_disabled' | 'unavailable' | 'failed';
     ingestionError: string | null;
   };
 }

@@ -150,10 +150,10 @@ export class YouTubeClient {
     };
   }
 
-  /** One page (100) of threads. `incomplete` lists threads with more replies than YouTube included. */
-  async commentThreads(videoId: string, page?: string): Promise<{ comments: YouTubeComment[]; incomplete: string[]; next?: string }> {
+  /** One page (up to 100) of threads. `incomplete` lists threads with more replies than YouTube included. */
+  async commentThreads(videoId: string, page?: string, size = 100): Promise<{ comments: YouTubeComment[]; incomplete: string[]; next?: string }> {
     const body = await this.get('commentThreads', {
-      part: 'snippet,replies', videoId, maxResults: '100', order: 'time', textFormat: 'plainText', pageToken: page,
+      part: 'snippet,replies', videoId, maxResults: String(size), order: 'time', textFormat: 'plainText', pageToken: page,
     });
     const comments: YouTubeComment[] = [];
     const incomplete: string[] = [];

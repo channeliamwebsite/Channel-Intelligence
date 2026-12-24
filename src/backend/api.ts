@@ -350,6 +350,11 @@ export async function logExport(
   await rpc('log_export', { p_workspace: ws(), p_entity: entity, p_row_count: rowCount, p_filters: filters });
 }
 
+/** Erasures to keep outside the database, for use after restoring a backup (owner/admin with 2FA). */
+export async function fetchErasureList(): Promise<{ accounts: unknown[]; profiles: unknown[] }> {
+  return rpc('get_erasure_list', { p_workspace: ws() });
+}
+
 export async function markNotificationsRead(ids: string[] | null): Promise<void> {
   await rpc('mark_notifications_read', { p_workspace: ws(), p_ids: ids });
   await refresh('notifications');

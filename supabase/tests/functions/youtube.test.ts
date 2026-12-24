@@ -190,9 +190,9 @@ test('an erased commenter does not come back with the next sync', async () => {
   await t.sync();
   const id = await sql(`select id from public.social_identities where workspace_id = '${t.ws}' and platform_user_id = 'UC-x'`);
   await t.user('erase_identity', { p_identity: id });
-  assert.equal(await t.count(), 11);
+  assert.equal(await t.count(), 6, 'the comment and the five replies to it are gone');
   const run = await t.sync({ full_refresh: true });
-  assert.deepEqual([run.status, await t.count(), await t.count("external_comment_id = 'A'")], ['succeeded', 11, 0]);
+  assert.deepEqual([run.status, await t.count(), await t.count("'A' in (external_comment_id, external_parent_id)")], ['succeeded', 6, 0]);
 });
 
 test('cancelling stops the worker at its next write', async () => {

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Info, Loader2, Mail } from 'lucide-react';
 import { useAuth } from '../../auth/AuthProvider';
+import { LegalLinks } from '../../components/common/LegalLinks';
 
 /** Shared frame for the sign-in pages, matching the app's brand lockup and cards. */
 export const AuthLayout: React.FC<{
@@ -28,6 +29,7 @@ export const AuthLayout: React.FC<{
           <div className="mt-5">{children}</div>
         </div>
         {footer && <div className="mt-4 text-center text-xs text-slate-500">{footer}</div>}
+        <div className="mt-6 text-center"><LegalLinks prefix="By signing in you accept the" /></div>
         {mode === 'mock' && <MockInbox />}
       </div>
     </div>

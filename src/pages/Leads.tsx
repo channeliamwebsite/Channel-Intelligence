@@ -28,7 +28,7 @@ import { ScoreCell } from '../components/common/ScoreMetric';
 import { EmptyState } from '../components/common/TablePrimitives';
 import { useToast } from '../components/common/ToastProvider';
 import { usePermissions } from '../auth/usePermissions';
-import { exportToCsv, formatDateTime, verificationStatusLabel } from '../utils/formatters';
+import { EXPORT_NOTE, exportToCsv, formatDateTime, verificationStatusLabel } from '../utils/formatters';
 
 const LEAD_STATUSES: LeadStatus[] = [
   'New',
@@ -204,7 +204,7 @@ export const Leads: React.FC = () => {
       ],
       rows,
     );
-    notify('Leads exported', `Downloaded ${rows.length} leads to CSV.`, 'success');
+    notify('Leads exported', `Downloaded ${rows.length} leads to CSV.${EXPORT_NOTE}`, 'success');
   };
 
   const counts = {

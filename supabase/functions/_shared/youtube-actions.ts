@@ -17,6 +17,8 @@ export const test = (client: () => YouTubeClient): Action => async ({ workspaceI
   const yt = client();
   try {
     const channel = await yt.channel(parseChannelInput(body.channel));
+    // YouTube's details may be kept for 30 days, so a test also renews them.
+    await admin('refresh_youtube_channel', { p_workspace: workspaceId, p_channel: channel });
     await admin('record_integration_check', { p_workspace: workspaceId, p_provider: 'youtube', p_ok: true, p_message: null, p_units: yt.takeUnits() });
     return { channel: { id: channel.channel_id, title: channel.title } };
   } catch (error) {

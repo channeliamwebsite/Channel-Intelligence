@@ -12,6 +12,8 @@ insert into auth.users (id, email, email_confirmed_at) values
 reset role;
 insert into public.workspaces (id, name, slug) values
   ('10000000-0000-0000-0000-000000000001', 'One', 'one'), ('10000000-0000-0000-0000-000000000002', 'Two', 'two');
+-- These tests cover the full import. Pilot mode (0018) has its own file.
+update public.integrations set pilot_mode = false, store_commenter_names = true where provider = 'youtube';
 insert into public.workspace_members (workspace_id, user_id, role) values
   ('10000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000a', 'owner'),
   ('10000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000e', 'analyst'),
