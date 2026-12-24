@@ -31,6 +31,7 @@ const INGESTION_LABEL: Record<NonNullable<ContentSource['imported']>['ingestionS
   not_synced: { text: 'Comments not read yet', tone: 'text-slate-500' },
   in_progress: { text: 'Reading comments', tone: 'text-blue-700' },
   complete: { text: 'Comments up to date', tone: 'text-slate-500' },
+  limited: { text: 'Stopped at the comment limit', tone: 'text-slate-500' },
   comments_disabled: { text: 'Comments are off', tone: 'text-slate-500' },
   unavailable: { text: 'Video unavailable', tone: 'text-amber-700' },
   failed: { text: 'Import failed', tone: 'text-red-700' },

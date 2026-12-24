@@ -57,14 +57,15 @@ export const client = (rpc: Rpc) => ({
   },
 });
 
-/** A new workspace with an owner and a viewer, so tests never see each other's data. */
-export async function workspace() {
+/** A new workspace with an owner and a viewer, so tests never see each other's data. Not in pilot mode unless asked. */
+export async function workspace(pilot = false) {
   const [ws, owner, viewer] = [randomUUID(), randomUUID(), randomUUID()];
   await sql(`set local role supabase_auth_admin;
     insert into auth.users (id, email, email_confirmed_at) values ('${owner}', '${owner}@example.com', now()), ('${viewer}', '${viewer}@example.com', now());
     reset role;
     insert into public.workspaces (id, name, slug) values ('${ws}', 'Test', 'w-${ws}');
-    insert into public.workspace_members (workspace_id, user_id, role) values ('${ws}', '${owner}', 'owner'), ('${ws}', '${viewer}', 'viewer');`);
+    insert into public.workspace_members (workspace_id, user_id, role) values ('${ws}', '${owner}', 'owner'), ('${ws}', '${viewer}', 'viewer');
+    ${pilot ? '' : `update public.integrations set pilot_mode = false, store_commenter_names = true where workspace_id = '${ws}' and provider = 'youtube';`}`);
   return { ws, owner, viewer, user: userRpc(owner) };
 }
 

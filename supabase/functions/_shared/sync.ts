@@ -3,13 +3,15 @@
  * transaction as the data it describes, so a slice can stop or die at any point
  * and the next one continues without losing or duplicating anything.
  *
+ * With `video_ids` only those videos are read; with `max_comments` the job ends at that number.
+ *
  * Cursor: { phase: 'videos', page? }
  *         { phase: 'comments' }                                  → pick the next video
  *         { phase: 'comments', source_id, video_id, started_at, page?, last?, threads? }
  */
 import { ApiError } from './errors.ts';
 import { DbError, DEFAULT_LIMITS, type Rpc, type Run, type SliceLimits, type SliceResult } from './jobs.ts';
-import { accessDenied, type YouTubeClient } from './youtube.ts';
+import { accessDenied, type Video, type YouTubeClient, type YouTubeComment } from './youtube.ts';
 
 /** Problems that would hit every video, so the whole job stops. */
 const STOPS_JOB = new Set(['quota_exhausted', 'invalid_key', 'api_not_enabled', 'access_denied']);
@@ -30,9 +32,24 @@ async function explainRefusal(yt: YouTubeClient, videoId: string, refusal: ApiEr
     : new ApiError('youtube_error', "YouTube could not return this video's comments.");
 }
 
+/** Reads only the chosen videos. One that cannot be used stops the job before anything is stored. */
+async function selectedVideos(yt: YouTubeClient, run: Run): Promise<Video[]> {
+  const { video_ids: ids, from, to } = run.params;
+  const videos = await yt.videos(ids);
+  for (const id of ids as string[]) {
+    const video = videos.find((v) => v.id === id);
+    const day = video?.published_at?.slice(0, 10);
+    const problem = !video ? 'was not found on YouTube'
+      : video.channel_id !== run.config.channel_id ? 'does not belong to the connected channel'
+      : !day || (from && day < from) || (to && day > to) ? `was published on ${day ?? 'an unknown date'} (UTC), outside the chosen dates` : null;
+    if (problem) throw new ApiError('video_not_allowed', `Video ${id} ${problem}. Nothing was imported.`);
+  }
+  return videos.filter((v) => ids.includes(v.id));
+}
+
 export async function runSyncSlice(rpc: Rpc, yt: YouTubeClient, run: Run, limits: SliceLimits = DEFAULT_LIMITS): Promise<SliceResult> {
   const job = { p_run: run.id, p_lease: run.lease };
-  const { from, to, source_id: onlySource, include_comments: withComments } = run.params;
+  const { from, to, source_id: onlySource, include_comments: withComments, video_ids: selected, max_comments: limit } = run.params;
   const deadline = Date.now() + limits.budgetMs;
   let cursor: Record<string, any> = run.cursor ?? { phase: onlySource ? 'comments' : 'videos' };
   let failuresInARow = 0;
@@ -48,6 +65,16 @@ export async function runSyncSlice(rpc: Rpc, yt: YouTubeClient, run: Run, limits
     });
     cursor = { phase: 'comments' };
   };
+  /** Saves a page. True = the job's comment limit is reached, and the video is closed. The database does the counting. */
+  const store = async (comments: YouTubeComment[]): Promise<boolean> => {
+    const saved = await rpc<{ limit_reached?: boolean; cut?: boolean }>('upsert_youtube_comments', {
+      ...job, p_source: cursor.source_id, p_comments: comments, p_cursor: cursor, p_units: yt.takeUnits(),
+    });
+    if (!saved.limit_reached) return false;
+    const readAll = !saved.cut && cursor.last && !cursor.threads?.length;
+    await closeVideo(readAll ? 'complete' : 'limited', null);
+    return true;
+  };
 
   try {
     for (;;) {
@@ -61,6 +88,12 @@ export async function runSyncSlice(rpc: Rpc, yt: YouTubeClient, run: Run, limits
       }
 
       try {
+        if (cursor.phase === 'videos' && selected) {
+          const videos = await selectedVideos(yt, run);
+          cursor = { phase: 'comments' };
+          await rpc('upsert_youtube_videos', { ...job, p_videos: videos, p_cursor: cursor, p_units: yt.takeUnits() });
+          continue;
+        }
         if (cursor.phase === 'videos') {
           const page = await yt.uploads(run.config.uploads_playlist_id, cursor.page);
           const wanted = page.items.filter((v) => {
@@ -98,17 +131,13 @@ export async function runSyncSlice(rpc: Rpc, yt: YouTubeClient, run: Run, limits
             throw error;
           });
           cursor = { ...cursor, threads: page.next ? [{ id: thread.id, page: page.next }, ...rest] : rest };
-          await rpc('upsert_youtube_comments', {
-            ...job, p_source: cursor.source_id, p_comments: page.comments, p_cursor: cursor, p_units: yt.takeUnits(),
-          });
+          if (await store(page.comments)) return await finish('comment_limit', null);
         } else if (cursor.last) {
           await closeVideo('complete', null);
         } else {
-          const page = await yt.commentThreads(cursor.video_id, cursor.page);
+          const page = await yt.commentThreads(cursor.video_id, cursor.page, Math.min(limit ?? 100, 100));
           cursor = { ...cursor, page: page.next, last: !page.next, threads: page.incomplete.map((id) => ({ id })) };
-          await rpc('upsert_youtube_comments', {
-            ...job, p_source: cursor.source_id, p_comments: page.comments, p_cursor: cursor, p_units: yt.takeUnits(),
-          });
+          if (await store(page.comments)) return await finish('comment_limit', null);
         }
         failuresInARow = 0;
       } catch (caught) {

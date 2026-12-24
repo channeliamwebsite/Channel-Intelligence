@@ -32,6 +32,9 @@ const Integrations = lazy(() =>
 );
 const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })));
 
+// Public: must be readable without signing in.
+const Privacy = lazy(() => import('./pages/Privacy').then((m) => ({ default: m.Privacy })));
+
 // Sign-in pages (only reachable when VITE_AUTH_MODE is not 'off').
 const Login = lazy(() => import('./pages/auth/Login').then((m) => ({ default: m.Login })));
 const AuthCallback = lazy(() =>
@@ -63,6 +66,7 @@ export default function App() {
       <ToastProvider>
         <AuthProvider>
         <Routes>
+          <Route path="/privacy" element={<Suspense fallback={<FullPageLoader label="Loading" />}><Privacy /></Suspense>} />
           <Route path="/login" element={authPage(<Login />)} />
           <Route path="/auth/callback" element={authPage(<AuthCallback />)} />
           <Route path="/auth/forgot-password" element={authPage(<ForgotPassword />)} />
