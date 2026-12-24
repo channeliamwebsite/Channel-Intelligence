@@ -117,7 +117,8 @@ select tests.as_postgres();
 select tests.ok(exists (select 1 from audit.audit_log where table_name = 'integrations' and 'account_label' = any (changed_fields)), 'connecting is still audited');
 select tests.ok(not exists (select 1 from audit.audit_log a where a::text ~ 'Secret Title|@secret|t\.jpg'), 'without the channel name, handle or picture');
 delete from public.content_sources where external_content_id = 'video000001';
-select tests.ok((select old_data ->> 'title' = '[not kept]' and old_data ->> 'external_content_id' = 'video000001' from audit.audit_log where table_name = 'content_sources' and action = 'DELETE'), 'deleting an imported video keeps no title');
+select tests.ok((select old_data ->> 'title' = '[not kept]' and old_data ->> 'external_content_id' = '[not kept]' and old_data::text !~ 'video000001|UCaaaa' from audit.audit_log where table_name = 'content_sources' and action = 'DELETE'), 'deleting an imported video keeps no title, ID or link');
+select tests.ok(not exists (select 1 from audit.audit_log a where a::text ~ 'UCaaaaaaaa'), 'no channel ID in the audit log');
 insert into public.content_sources (workspace_id, platform, source_type, title, url, external_content_id, account_name)
 values ('10000000-0000-0000-0000-000000000001', 'Instagram', 'Instagram Reel', 'By hand', 'https://instagram.com/p/x', 'x', 'me');
 select tests.ok((select new_data ->> 'title' = 'By hand' from audit.audit_log where table_name = 'content_sources' and action = 'INSERT' and new_data ->> 'external_content_id' = 'x'), 'sources added by hand are audited in full');
@@ -127,14 +128,90 @@ select tests.as_service();
 select public.refresh_youtube_channel('10000000-0000-0000-0000-000000000001', '{"channel_id":"UCother","title":"Wrong"}');
 select tests.as_postgres();
 select tests.ok((select account_label = 'Secret Title' and channel_synced_at < now() - interval '28 days' from public.integrations where provider = 'youtube'), 'another channel refreshes nothing');
+insert into public.content_sources (id, workspace_id, platform, source_type, external_content_id, title, url, account_name, channel_external_id, metadata_synced_at, from_youtube)
+values ('50000000-0000-0000-0000-000000000009', '10000000-0000-0000-0000-000000000001', 'YouTube', 'YouTube Video', 'video000009', 'Fresh', 'https://www.youtube.com/watch?v=video000009', 'C', 'UCaaaaaaaaaaaaaaaaaaaaaa', now(), true);
 select tests.ok(private.purge_expired_youtube_data() #>> '{10000000-0000-0000-0000-000000000001,channels_cleared}' = '1', 'old channel details are cleared');
-select tests.ok((select account_label is null and config = '{"channel_id":"UCaaaaaaaaaaaaaaaaaaaaaa","uploads_playlist_id":"UUa"}' and status = 'Connected' from public.integrations where provider = 'youtube'), 'the connection itself stays');
+select tests.ok((select account_label is null and config = '{"channel_id":"UCaaaaaaaaaaaaaaaaaaaaaa","uploads_playlist_id":"UUa"}' and status = 'Connected' from public.integrations where provider = 'youtube'), 'the connection stays while a sync has confirmed the channel');
 select tests.ok(private.purge_expired_youtube_data() = '{}', 'once');
 select tests.as_service();
 select public.refresh_youtube_channel('10000000-0000-0000-0000-000000000001', '{"channel_id":"UCaaaaaaaaaaaaaaaaaaaaaa","title":"New"}');
 select tests.as_postgres();
 select tests.ok((select account_label = 'New' and channel_synced_at > now() - interval '1 day' from public.integrations where provider = 'youtube'), 'a connection test fills them in again');
 
+-- ============================================================ 8. IDs expire too
 select tests.as_postgres();
+delete from t;
+create function tests.stored(p text) returns bigint language sql as $$
+  select (select count(*) from public.content_sources x where x::text ~ p) + (select count(*) from public.comments x where x::text ~ p)
+       + (select count(*) from public.ingestion_runs x where x::text ~ p) + (select count(*) from public.integrations x where x::text ~ p)
+       + (select count(*) from public.social_identities x where x::text ~ p) + (select count(*) from audit.audit_log x where x::text ~ p) $$;
+delete from public.ingestion_runs;
+-- one job of each kind: finished, failed with a saved position, and one that stands still
+insert into public.ingestion_runs (id, workspace_id, integration_id, kind, status, outcome_code, error, params, cursor, created_at, finished_at, updated_at)
+select x.id::uuid, i.workspace_id, i.id, 'youtube_sync', x.st::public.run_status, x.code, x.err, '{"video_ids":["video000009"],"include_comments":true,"max_comments":3}',
+       '{"video_id":"video000009","threads":[{"id":"thread9"}]}', now() - interval '29 days', x.fin, x.upd
+from public.integrations i, (values
+  ('90000000-0000-0000-0000-000000000011', 'succeeded', 'completed', null, now() - interval '29 days', now() - interval '29 days'),
+  ('90000000-0000-0000-0000-000000000012', 'failed', 'video_not_allowed', 'Video video000009 is private', now() - interval '29 days', now() - interval '29 days'),
+  ('90000000-0000-0000-0000-000000000013', 'failed', 'x', 'Recent', now() - interval '27 days', now()),
+  ('90000000-0000-0000-0000-000000000014', 'running', null, null, null, now() - interval '29 days')) as x(id, st, code, err, fin, upd)
+where i.provider = 'youtube';
+-- the video: one comment the sync still confirms, and one row typed in by a member
+insert into public.social_identities (id, workspace_id, platform, platform_user_id, username, display_name)
+values ('60000000-0000-0000-0000-000000000009', '10000000-0000-0000-0000-000000000001', 'YouTube', 'hashed:z', 'z', 'z');
+insert into public.comments (workspace_id, content_source_id, social_identity_id, interaction_type, external_comment_id, comment_text, published_at, last_seen_at)
+values ('10000000-0000-0000-0000-000000000001', '50000000-0000-0000-0000-000000000009', '60000000-0000-0000-0000-000000000009', 'comment', 'fresh9', 'x', now(), now());
+insert into public.content_sources (workspace_id, platform, source_type, external_content_id, title, url, account_name, channel_external_id, metadata_synced_at)
+values ('10000000-0000-0000-0000-000000000001', 'YouTube', 'YouTube Video', 'typedbyhand', 'Mine', 'https://www.youtube.com/watch?v=typedbyhand', 'C', 'UCaaaaaaaaaaaaaaaaaaaaaa', now() - interval '29 days');
+update public.content_sources set metadata_synced_at = now() - interval '27 days', ingestion_error = 'video000009 failed' where external_content_id = 'video000009';
+update public.integrations set channel_synced_at = now() - interval '27 days' where provider = 'youtube';
+insert into t select 'purge', private.purge_expired_youtube_data() -> '10000000-0000-0000-0000-000000000001';
+select tests.ok((select v ->> 'jobs_cleared' = '3' and not v ? 'videos_deleted' and not v ? 'connections_expired' from t where k = 'purge'), 'three old jobs are cleared, a video and channel of 27 days stay');
+select tests.ok((select params ? 'video_ids' and error = 'Recent' and cursor is not null from public.ingestion_runs where id = '90000000-0000-0000-0000-000000000013'), 'a recent job keeps its details');
+select tests.ok((select status = 'failed' and outcome_code = 'expired' and finished_at is not null from public.ingestion_runs where id = '90000000-0000-0000-0000-000000000014'), 'a job that stood still is closed');
+select tests.rows($$select count(*) from public.ingestion_runs x where x.params ? 'expired' and x::text ~ 'video000009|thread9'$$, 0, 'no ID is left in the old ones');
+select tests.ok((select external_content_id = 'typedbyhand' and title = 'YouTube video typedbyhand' and channel_external_id is null from public.content_sources where platform = 'YouTube' and not from_youtube), 'a row typed in by a member stays, without YouTube details');
+update public.integrations set pilot_mode = false where provider = 'youtube';
+select tests.as_user('00000000-0000-0000-0000-00000000000a', 'aal2');
+select tests.throws($$select public.resume_ingestion_run('90000000-0000-0000-0000-000000000012')$$, '55000', 'a cleared job cannot be resumed, so it can never read the whole channel');
+select tests.as_postgres();
+update public.integrations set pilot_mode = true where provider = 'youtube';
+
+update public.content_sources set metadata_synced_at = now() - interval '29 days' where from_youtube;
+select tests.ok(not private.purge_expired_youtube_data() -> '10000000-0000-0000-0000-000000000001' ? 'videos_deleted', 'a video with a confirmed comment is kept');
+select tests.ok((select title = 'YouTube video video000009' and ingestion_error is null and channel_external_id is null from public.content_sources where from_youtube), 'but without details');
+update public.comments set last_seen_at = now() - interval '29 days';
+update public.social_identities set created_at = now() - interval '29 days';
+update public.ingestion_runs set finished_at = now() - interval '29 days';
+update public.integrations set channel_synced_at = now() - interval '29 days', last_error = 'video000009 failed' where provider = 'youtube';
+insert into public.ingestion_runs (id, workspace_id, integration_id, kind, status) select '90000000-0000-0000-0000-000000000015', workspace_id, id, 'youtube_sync', 'queued' from public.integrations where provider = 'youtube';
+update public.content_sources set last_ingestion_run_id = '90000000-0000-0000-0000-000000000015' where from_youtube;
+select tests.ok(not private.purge_expired_youtube_data() -> '10000000-0000-0000-0000-000000000001' ?| array['videos_deleted', 'connections_expired'], 'nothing is taken away from a job in progress');
+delete from public.ingestion_runs where id = '90000000-0000-0000-0000-000000000015';
+insert into t select 'last', private.purge_expired_youtube_data() -> '10000000-0000-0000-0000-000000000001';
+select tests.ok((select v ->> 'videos_deleted' = '1' and v ->> 'connections_expired' = '1' from t where k = 'last'), 'then the video and the connection go');
+select tests.ok((select status = 'Not Configured' and status_detail ~ 'Connect the channel again' and account_label is null and last_error is null and not config ? 'channel_id' from public.integrations where provider = 'youtube'), 'and the page can say why');
+select tests.rows($$select tests.stored('video000009|thread9|fresh9|UCaaaaaaaa')$$, 0, 'no YouTube ID is left in any of these tables');
+select tests.ok(private.purge_expired_youtube_data() = '{}', 'running it again does nothing');
+
+-- ============================================================ 9. erasing takes the replies along
+insert into public.content_sources (id, workspace_id, platform, source_type, external_content_id, title, url, account_name)
+values ('50000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-000000000001', 'YouTube', 'YouTube Video', 'video00000a', 'A', 'https://www.youtube.com/watch?v=video00000a', 'C'),
+       ('50000000-0000-0000-0000-00000000000b', '10000000-0000-0000-0000-000000000001', 'Instagram', 'Instagram Reel', 'reel', 'R', 'https://www.instagram.com/reel/r', 'C');
+insert into public.social_identities (id, workspace_id, platform, platform_user_id, username, display_name) values
+  ('60000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-000000000001', 'YouTube', 'hashed:' || repeat('a', 64), 'a', 'a'), ('60000000-0000-0000-0000-00000000000b', '10000000-0000-0000-0000-000000000001', 'YouTube', 'hashed:' || repeat('b', 64), 'b', 'b');
+insert into public.comments (workspace_id, content_source_id, social_identity_id, interaction_type, external_comment_id, external_parent_id, comment_text, published_at)
+select '10000000-0000-0000-0000-000000000001', x.src::uuid, x.who::uuid, x.kind::public.interaction_type, x.id, x.parent, 'x', now() from (values
+  ('50000000-0000-0000-0000-00000000000a', '60000000-0000-0000-0000-00000000000a', 'comment', 'TA', null),
+  ('50000000-0000-0000-0000-00000000000a', '60000000-0000-0000-0000-00000000000b', 'reply', 'TA.1', 'TA'),
+  ('50000000-0000-0000-0000-00000000000a', '60000000-0000-0000-0000-00000000000a', 'reply', 'TA.2', 'TA'),
+  ('50000000-0000-0000-0000-00000000000a', '60000000-0000-0000-0000-00000000000b', 'comment', 'TB', null),
+  ('50000000-0000-0000-0000-00000000000a', '60000000-0000-0000-0000-00000000000a', 'reply', 'TB.1', 'TB'),
+  ('50000000-0000-0000-0000-00000000000b', '60000000-0000-0000-0000-00000000000b', 'reply', 'insta', 'TA')) as x(src, who, kind, id, parent);
+select tests.as_user('00000000-0000-0000-0000-00000000000a', 'aal2');
+select tests.throws($$select private.delete_replies_to('10000000-0000-0000-0000-000000000001', '{}')$$, '42501', 'helper is internal');
+select tests.ok(public.erase_identity('60000000-0000-0000-0000-00000000000a') = '{"identities":1,"comments":3,"replies":1}', 'their comments and the replies to them');
+select tests.as_postgres();
+select tests.ok((select array_agg(external_comment_id order by external_comment_id collate "C") = '{TB,insta}' from public.comments), 'other comments and other platforms stay');
 
 select * from tests.finish();

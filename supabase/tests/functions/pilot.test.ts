@@ -142,4 +142,29 @@ test('a connection test renews the channel details', async () => {
   await t.call({ action: 'test', channel: CHANNEL });
   assert.equal(await t.count('integrations', "provider = 'youtube' and account_label = 'Test Channel' and channel_synced_at is not null"), 1);
 });
+
+test('erased comments and expired data leave no YouTube ID behind', async () => {
+  // As on YouTube: the ID of a reply starts with the ID of its comment.
+  const videos: FakeVideo[] = [{ id: 'wanted00009', date: '2026-03-10', comments: [
+    { id: 'UgErase', text: 'a', author: '@a', channel: 'UC-a', replies: [1, 2, 3].map((n) => ({ id: `UgErase.r${n}`, text: 'r', author: `@r${n}`, channel: `UC-r${n}` })) },
+    { id: 'UgKeep', text: 'b', author: '@b', channel: 'UC-b' }] }];
+  const t = await setup(videos);
+  const params = { video_ids: ['wanted00009'], from: '2026-03-10', to: '2026-03-10', include_comments: true, max_comments: 50 };
+  const find = async (re: string) => Number(await sql(['content_sources', 'comments', 'ingestion_runs', 'integrations', 'social_identities']
+    .map((n) => `(select count(*) from public.${n} x where workspace_id = '${t.ws}' and x::text ~ '${re}')`)
+    .concat(`(select count(*) from audit.audit_log x where workspace_id = '${t.ws}' and x::text ~ '${re}')`).join(' + ').replace(/^/, 'select ')));
+  await t.start(params);
+  assert.equal(await t.count('comments'), 5);
+  const id = await sql(`select social_identity_id from public.comments where workspace_id = '${t.ws}' and external_comment_id = 'UgErase'`);
+  await userRpc(t.owner)('erase_identity', { p_identity: id });
+  assert.deepEqual([await t.count('comments'), await find('UgErase')], [1, 0]);
+  await sql(`update public.content_sources set ingestion_status = 'not_synced' where workspace_id = '${t.ws}'`);
+  await t.start(params);
+  assert.deepEqual([await t.count('comments'), await find('UgErase')], [1, 0], 'not after another import either');
+  for (const [table, set] of [['comments', 'last_seen_at'], ['social_identities', 'created_at'], ['content_sources', 'metadata_synced_at'], ['ingestion_runs', 'finished_at'], ['integrations', 'channel_synced_at']]) {
+    await sql(`update public.${table} set ${set} = now() - interval '29 days' where workspace_id = '${t.ws}'`);
+  }
+  await sql('select private.purge_expired_youtube_data()');
+  assert.equal(await find(`wanted00009|UgKeep|${CHANNEL}`), 0);
+});
 });

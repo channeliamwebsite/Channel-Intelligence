@@ -129,8 +129,8 @@ export const CommentDetailDrawer: React.FC<CommentDetailDrawerProps> = ({
   const handleErase = async () => {
     if (!guard('erasePerson') || !identity) return;
     const what = profile
-      ? `${profile.fullName}'s profile, lead, evidence, linked accounts and comments`
-      : `${identity.displayName}'s account and all their comments`;
+      ? `${profile.fullName}'s profile, lead, evidence, linked accounts, comments and the replies to them`
+      : `${identity.displayName}'s account, all their comments and the replies to them`;
     if (!window.confirm(`Permanently delete ${what}? This cannot be undone, and later syncs will not import them again.`)) return;
     const ok = await run('Not erased', () => actions.eraseCommenter(identity.id, profile?.id ?? null).then(() => true));
     if (!ok) return;

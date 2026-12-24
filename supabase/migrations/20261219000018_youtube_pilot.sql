@@ -8,6 +8,10 @@
 -- 2. Commenters are stored without name, picture, profile link or channel id.
 -- 3. The connected channel's own name, handle and picture follow the 28-day rule, and
 --    the audit log keeps no copy of YouTube data.
+-- 4. After 28 days the IDs go as well: imported videos, the IDs in old jobs, and the
+--    channel connection if nothing has confirmed it (Test Connection or a sync does).
+-- 5. Erasing a commenter also deletes the replies to their comments, because YouTube's
+--    reply IDs contain the ID of the comment.
 --
 -- No function turns either switch: ending the pilot is a later, reviewed migration.
 -- Functions replaced here keep their signatures and grants; bodies are those of 0010,
@@ -34,9 +38,14 @@ where provider = 'youtube' and config ? 'channel_id';
 
 -- 'limited': reading stopped at the comment limit of the job; more comments exist on YouTube.
 alter table public.content_sources
+  add column from_youtube boolean not null default false,
   drop constraint content_sources_ingestion_status_check,
   add constraint content_sources_ingestion_status_check check (ingestion_status in
     ('not_synced', 'in_progress', 'complete', 'limited', 'comments_disabled', 'unavailable', 'failed'));
+
+comment on column public.content_sources.from_youtube is
+  'The import created this row, so its video ID came from YouTube and expires with the rest. False = a member typed it in.';
+update public.content_sources set from_youtube = true where metadata_synced_at is not null;
 
 -- No row counts as pilot mode, so a missing setting can never open the full import.
 create or replace function private.youtube_pilot(p_workspace uuid)
@@ -60,12 +69,13 @@ as $$
     when p_data is null then null
     when p_table = 'integrations' and p_row ->> 'provider' = 'youtube' then
       p_data || case when p_data ->> 'account_label' is not null then '{"account_label": "[not kept]"}'::jsonb else '{}'::jsonb end
+             || case when p_data ->> 'last_error' is not null then '{"last_error": "[not kept]"}'::jsonb else '{}'::jsonb end   -- can name a video
              || case when jsonb_typeof(p_data -> 'config') = 'object'
-                     then jsonb_build_object('config', (p_data -> 'config') - 'handle' - 'thumbnail_url') else '{}'::jsonb end
-    when p_table = 'content_sources' and p_row ->> 'metadata_synced_at' is not null then
+                     then jsonb_build_object('config', (p_data -> 'config') - array['channel_id', 'uploads_playlist_id', 'handle', 'thumbnail_url']) else '{}'::jsonb end
+    when p_table = 'content_sources' and (p_row ->> 'metadata_synced_at' is not null or p_row ->> 'from_youtube' = 'true') then
       p_data || coalesce((select jsonb_object_agg(d.key, '[not kept]') from jsonb_each_text(p_data) d
-                          where d.value is not null and d.key in ('title', 'account_name', 'description', 'thumbnail_url',
-                            'view_count', 'like_count', 'comment_count', 'comment_count_at_sync')), '{}'::jsonb)
+                          where d.value is not null and d.key in ('url', 'external_content_id', 'channel_external_id', 'title', 'account_name', 'description', 'thumbnail_url',
+                            'view_count', 'like_count', 'comment_count', 'comment_count_at_sync', 'ingestion_error')), '{}'::jsonb)
     else p_data end
 $$;
 revoke all on function audit.without_youtube_data(text, jsonb, jsonb) from public, anon, authenticated, service_role;
@@ -309,6 +319,10 @@ begin
   if v_run.kind = 'youtube_sync' and private.youtube_pilot(v_run.workspace_id) and not v_run.params ? 'video_ids' then
     raise exception 'This job was not limited to selected videos. Start a new one' using errcode = 'object_not_in_prerequisite_state';
   end if;
+  -- Its video IDs are gone; without them it would read the whole channel.
+  if v_run.params ? 'expired' then
+    raise exception 'This job is too old to resume. Start a new one' using errcode = 'object_not_in_prerequisite_state';
+  end if;
   if v_run.status = 'succeeded' or v_run.outcome_code = 'cancelled' then
     raise exception 'This job cannot be resumed. Start a new one' using errcode = 'object_not_in_prerequisite_state';
   end if;
@@ -391,12 +405,12 @@ begin
   v_run := private.touch_run(p_run, p_lease, p_cursor, p_units);
   insert into public.content_sources as s (
     workspace_id, platform, source_type, title, url, external_content_id, account_name, integration_id, published_at,
-    description, thumbnail_url, channel_external_id, view_count, like_count, comment_count, metadata_synced_at, created_by)
+    description, thumbnail_url, channel_external_id, view_count, like_count, comment_count, metadata_synced_at, created_by, from_youtube)
   select distinct on (v.id)
     v_run.workspace_id, 'YouTube', 'YouTube Video', left(coalesce(nullif(btrim(v.title), ''), v.id), 500),
     'https://www.youtube.com/watch?v=' || v.id, v.id, left(coalesce(nullif(v.channel_title, ''), v.channel_id), 200),
     v_run.integration_id, v.published_at, left(v.description, 10000), v.thumbnail_url, v.channel_id,
-    v.view_count, v.like_count, v.comment_count, now(), v_run.requested_by
+    v.view_count, v.like_count, v.comment_count, now(), v_run.requested_by, true
   from jsonb_to_recordset(p_videos) as v(id text, title text, description text, thumbnail_url text, channel_id text,
     channel_title text, published_at timestamptz, view_count bigint, like_count bigint, comment_count bigint)
   where v.id ~ '^[A-Za-z0-9_-]{11}$'
@@ -529,6 +543,15 @@ begin
     where x.workspace_id = v_run.workspace_id and x.platform = 'YouTube'
       and x.id_hash = private.identity_hash(v_run.workspace_id, 'YouTube', coalesce(e.c ->> 'author_channel_id', 'unknown:' || (e.c ->> 'id'))));
 
+  -- YouTube puts the ID of a comment at the start of the ID of each reply to it. So a reply is stored only
+  -- with its comment, and the replies to an erased person's comment do not bring that ID back.
+  select coalesce(jsonb_agg(e.c order by e.n), '[]'::jsonb) into v_comments
+  from jsonb_array_elements(v_comments) with ordinality as e(c, n)
+  where e.c ->> 'parent_id' is null
+     or exists (select 1 from jsonb_array_elements(v_comments) as o(c) where o.c ->> 'id' = e.c ->> 'parent_id')
+     or exists (select 1 from public.comments o where o.workspace_id = v_run.workspace_id and o.content_source_id = p_source
+                and o.external_comment_id = e.c ->> 'parent_id');
+
   -- The limit of the job counts different comments: YouTube sends some replies twice.
   -- touch_run() holds the job's row lock, so the count is exact.
   if v_run.params ? 'max_comments' then
@@ -614,9 +637,150 @@ end;
 $$;
 
 -- -----------------------------------------------------------------------------
--- 5. Expiry
+-- 5. Erasure
 -- -----------------------------------------------------------------------------
--- As 0016, plus: the connected channel's own details.
+-- Replies to a person's YouTube comments carry the ID of that comment, in their own ID too.
+-- They go with it, as they do when a comment is deleted on YouTube.
+create or replace function private.delete_replies_to(p_workspace uuid, p_identities uuid[])
+returns integer
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_n integer;
+begin
+  delete from public.comments r
+  using public.comments c, public.content_sources s
+  where c.workspace_id = p_workspace and c.social_identity_id = any (p_identities)
+    and s.workspace_id = c.workspace_id and s.id = c.content_source_id and s.platform = 'YouTube'
+    and r.workspace_id = c.workspace_id and r.content_source_id = c.content_source_id
+    and (r.external_parent_id = c.external_comment_id or r.parent_comment_id = c.id)
+    and r.social_identity_id <> all (p_identities);   -- their own are deleted and counted by the caller
+  get diagnostics v_n = row_count;
+  return v_n;
+end;
+$$;
+revoke all on function private.delete_replies_to(uuid, uuid[]) from public, anon, authenticated, service_role;
+
+-- As 0016, plus: the replies.
+create or replace function public.erase_person(p_profile uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_p          public.person_profiles%rowtype;
+  v_identities uuid[];
+  v_counts     jsonb;
+  v_records    uuid[];
+  v_replies    integer;
+begin
+  select * into v_p from public.person_profiles where id = p_profile for update;
+  perform private.assert_member(v_p.workspace_id, 'Profile');
+  if not private.is_admin(v_p.workspace_id) then
+    raise exception 'Only owners and admins can erase a person' using errcode = 'insufficient_privilege',
+      hint = 'Owners and admins need a two-step-verified session.';
+  end if;
+
+  perform private.begin_workflow('erase_person');
+  perform private.lock_authors(v_p.workspace_id);
+  select coalesce(array_agg(i.id), '{}') into v_identities from public.social_identities i
+  where i.workspace_id = v_p.workspace_id and i.person_profile_id = v_p.id;
+
+  -- Collect every record id first so past audit entries can be scrubbed of personal data.
+  select array_agg(x) into v_records from (
+    select v_p.id as x
+    union all select unnest(v_identities)
+    union all select e.id from public.profile_evidence e where e.workspace_id = v_p.workspace_id and e.person_profile_id = v_p.id
+    union all select l.id from public.qualified_leads l where l.workspace_id = v_p.workspace_id and l.person_profile_id = v_p.id
+    union all select j.id from public.research_jobs j where j.workspace_id = v_p.workspace_id and j.person_profile_id = v_p.id
+    union all select c.id from public.company_leadership_evidence c where c.workspace_id = v_p.workspace_id and c.person_profile_id = v_p.id
+  ) s;
+
+  insert into private.erased_identities (workspace_id, platform, id_hash)
+  select i.workspace_id, i.platform, private.identity_hash(i.workspace_id, i.platform, i.platform_user_id)
+  from public.social_identities i where i.workspace_id = v_p.workspace_id and i.id = any (v_identities)
+  on conflict do nothing;
+
+  v_counts := jsonb_build_object(
+    'identities', cardinality(v_identities),
+    'comments', (select count(*) from public.comments c where c.workspace_id = v_p.workspace_id and c.social_identity_id = any (v_identities)),
+    'evidence', (select count(*) from public.profile_evidence e where e.workspace_id = v_p.workspace_id and e.person_profile_id = v_p.id),
+    'leads', (select count(*) from public.qualified_leads l where l.workspace_id = v_p.workspace_id and l.person_profile_id = v_p.id));
+
+  delete from public.qualified_leads where workspace_id = v_p.workspace_id and person_profile_id = v_p.id;
+  delete from public.company_leadership_evidence where workspace_id = v_p.workspace_id and person_profile_id = v_p.id;
+  v_replies := private.delete_replies_to(v_p.workspace_id, v_identities);
+  if v_replies > 0 then
+    v_counts := v_counts || jsonb_build_object('replies', v_replies);
+  end if;
+  delete from public.comments where workspace_id = v_p.workspace_id and social_identity_id = any (v_identities);
+  delete from public.social_identities where workspace_id = v_p.workspace_id and id = any (v_identities);
+  delete from public.person_profiles where id = v_p.id;   -- cascades: evidence, notes, jobs, events, analyses
+
+  update audit.audit_log set old_data = null, new_data = null
+  where workspace_id = v_p.workspace_id and record_id = any (v_records);
+  insert into audit.audit_log (workspace_id, actor_id, actor_kind, table_name, record_id, action, new_data)
+  values (v_p.workspace_id, (select auth.uid()), 'user', 'person_profiles', v_p.id, 'erase_person', v_counts);
+  perform private.end_workflow();
+  return v_counts;
+end;
+$$;
+
+-- As 0016, plus: the replies.
+create or replace function public.erase_identity(p_identity uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_i      public.social_identities%rowtype;
+  v_counts jsonb;
+  v_replies integer;
+begin
+  select * into v_i from public.social_identities where id = p_identity;
+  perform private.assert_member(v_i.workspace_id, 'Commenter');
+  if not private.is_admin(v_i.workspace_id) then
+    raise exception 'Only owners and admins can erase a person' using errcode = 'insufficient_privilege',
+      hint = 'Owners and admins need a two-step-verified session.';
+  end if;
+  perform private.begin_workflow('erase_person');
+  perform private.lock_authors(v_i.workspace_id);
+  select * into v_i from public.social_identities where id = p_identity for update;
+  if v_i.id is null then
+    raise exception 'Commenter not found' using errcode = 'no_data_found';
+  end if;
+  if v_i.person_profile_id is not null then
+    raise exception 'This commenter is linked to a person profile. Erase the profile instead' using errcode = 'object_not_in_prerequisite_state';
+  end if;
+
+  insert into private.erased_identities (workspace_id, platform, id_hash)
+  values (v_i.workspace_id, v_i.platform, private.identity_hash(v_i.workspace_id, v_i.platform, v_i.platform_user_id))
+  on conflict do nothing;
+  v_counts := jsonb_build_object('identities', 1, 'comments',
+    (select count(*) from public.comments c where c.workspace_id = v_i.workspace_id and c.social_identity_id = v_i.id));
+  v_replies := private.delete_replies_to(v_i.workspace_id, array[v_i.id]);
+  if v_replies > 0 then
+    v_counts := v_counts || jsonb_build_object('replies', v_replies);
+  end if;
+  delete from public.comments where workspace_id = v_i.workspace_id and social_identity_id = v_i.id;
+  delete from public.social_identities where id = v_i.id;
+
+  update audit.audit_log set old_data = null, new_data = null
+  where workspace_id = v_i.workspace_id and record_id = v_i.id;
+  insert into audit.audit_log (workspace_id, actor_id, actor_kind, table_name, record_id, action, new_data)
+  values (v_i.workspace_id, (select auth.uid()), 'user', 'social_identities', v_i.id, 'erase_person', v_counts);
+  perform private.end_workflow();
+  return v_counts;
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
+-- 6. Expiry
+-- -----------------------------------------------------------------------------
+-- As 0016, plus: the connected channel's own details, and every ID that came from YouTube.
 create or replace function private.purge_expired_youtube_data()
 returns jsonb
 language plpgsql
@@ -631,6 +795,9 @@ declare
   v_scrubbed   integer;
   v_videos     integer;
   v_channels   integer;
+  v_gone       integer;
+  v_jobs       integer;
+  v_links      integer;
   v_counts     jsonb;
   v_result     jsonb := '{}'::jsonb;
 begin
@@ -658,25 +825,61 @@ begin
       and not exists (select 1 from public.comments c where c.workspace_id = i.workspace_id and c.social_identity_id = i.id);
     get diagnostics v_scrubbed = row_count;
 
-    -- The row keeps its id and what people set (type, on/off); everything from the API goes.
+    -- Jobs hold video IDs, comment IDs (in the saved position) and messages that can name a video.
+    -- One that has stood still for 28 days is closed.
+    update public.ingestion_runs j
+    set params = (j.params - 'video_ids') || '{"expired": true}', cursor = null,
+        error = case when j.error is not null or j.status in ('queued', 'running') then 'Details removed after 28 days' end,
+        outcome_code = case when j.status in ('queued', 'running') then 'expired' else j.outcome_code end,
+        status = case when j.status in ('queued', 'running') then 'failed'::public.run_status else j.status end,
+        finished_at = coalesce(j.finished_at, now()), lease_token = null, lease_expires_at = null
+    where j.workspace_id = v_ws and j.kind = 'youtube_sync' and not j.params ? 'expired'
+      and case when j.status in ('queued', 'running') then j.updated_at else coalesce(j.finished_at, j.created_at) end < v_cut;
+    get diagnostics v_jobs = row_count;
+
+    -- A video that the import added goes completely, once none of its comments are left.
+    delete from public.content_sources s
+    where s.workspace_id = v_ws and s.platform = 'YouTube' and s.from_youtube
+      and coalesce(s.metadata_synced_at, '-infinity') < v_cut
+      and not exists (select 1 from public.comments c where c.workspace_id = s.workspace_id and c.content_source_id = s.id)
+      and not exists (select 1 from public.ingestion_runs j where j.workspace_id = s.workspace_id
+                      and j.id = s.last_ingestion_run_id and j.status in ('queued', 'running'));
+    get diagnostics v_gone = row_count;
+
+    -- Otherwise the row keeps its id and what people set (type, on/off); everything else from the API goes.
     update public.content_sources s
     set title = 'YouTube video ' || s.external_content_id, account_name = 'YouTube', description = null, thumbnail_url = null,
         published_at = null, view_count = null, like_count = null, comment_count = null, comment_count_at_sync = null,
-        metadata_synced_at = null,
+        metadata_synced_at = null, channel_external_id = null, ingestion_error = null,
         ingestion_status = case when s.ingestion_status = 'unavailable' then 'unavailable' else 'not_synced' end
     where s.workspace_id = v_ws and s.platform = 'YouTube' and s.metadata_synced_at < v_cut;
     get diagnostics v_videos = row_count;
 
-    -- The connection keeps working by its channel id; Test Connection fills the name in again.
+    -- The channel's name goes first. Test Connection fills it in again.
     update public.integrations g
     set account_label = null, config = g.config - 'handle' - 'thumbnail_url', channel_synced_at = null
     where g.workspace_id = v_ws and g.provider = 'youtube' and g.channel_synced_at < v_cut
       and (g.account_label is not null or g.config ?| array['handle', 'thumbnail_url']);
     get diagnostics v_channels = row_count;
 
-    if v_comments + v_identities + v_scrubbed + v_videos + v_channels > 0 then
+    -- Its ID goes too, unless a sync has confirmed it since. The channel must then be connected again.
+    update public.integrations g
+    set status = 'Not Configured', status_detail = 'Expired after 28 days without a check. Connect the channel again.',
+        config = g.config - array['channel_id', 'uploads_playlist_id'], last_error = null
+    where g.workspace_id = v_ws and g.provider = 'youtube' and g.config ? 'channel_id'
+      and coalesce(g.channel_synced_at, '-infinity') < v_cut
+      and not exists (select 1 from public.content_sources s where s.workspace_id = g.workspace_id and s.platform = 'YouTube'
+                      and s.channel_external_id = g.config ->> 'channel_id' and s.metadata_synced_at >= v_cut)
+      and not exists (select 1 from public.ingestion_runs j where j.workspace_id = g.workspace_id
+                      and j.kind = 'youtube_sync' and j.status in ('queued', 'running'));
+    get diagnostics v_links = row_count;
+
+    if v_comments + v_identities + v_scrubbed + v_videos + v_channels + v_gone + v_jobs + v_links > 0 then
       v_counts := jsonb_build_object('comments', v_comments, 'identities', v_identities,
-                                     'identities_cleared', v_scrubbed, 'videos_cleared', v_videos, 'channels_cleared', v_channels);
+                                     'identities_cleared', v_scrubbed, 'videos_cleared', v_videos, 'channels_cleared', v_channels)
+        || case when v_gone > 0 then jsonb_build_object('videos_deleted', v_gone) else '{}'::jsonb end
+        || case when v_jobs > 0 then jsonb_build_object('jobs_cleared', v_jobs) else '{}'::jsonb end
+        || case when v_links > 0 then jsonb_build_object('connections_expired', v_links) else '{}'::jsonb end;
       insert into audit.audit_log (workspace_id, actor_kind, table_name, action, new_data)
       values (v_ws, 'system', 'comments', 'youtube_expiry', v_counts);
       v_result := v_result || jsonb_build_object(v_ws::text, v_counts);

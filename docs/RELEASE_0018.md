@@ -12,16 +12,22 @@ Status on 2026-12-24: built and tested locally. **Not applied, not deployed, not
 | AI classification cannot be started | `authorize_integration_action` |
 | Commenters are stored as a one-way code: no name, picture, link or channel ID | `upsert_youtube_comments` |
 | Channel name, handle and picture are cleared after 28 days. Test Connection renews them | `purge_expired_youtube_data`, `refresh_youtube_channel` |
-| The audit log keeps no YouTube names, titles or figures. Existing copies of the channel details are removed | `audit.log_change`, one update in 0018 |
+| After 28 days YouTube IDs go too: imported videos are deleted and old jobs lose their video and comment IDs. The channel connection ends unless Test Connection or a sync confirmed it | `purge_expired_youtube_data` |
+| Erasing a commenter also deletes the replies to their comments | `erase_person`, `erase_identity`, `upsert_youtube_comments` |
+| The audit log keeps no YouTube names, titles, figures, IDs or error messages. Existing copies of the channel details are removed | `audit.log_change`, one update in 0018 |
 
 Two switches on `public.integrations`, `pilot_mode` (on) and `store_commenter_names` (off), control this. No page or function changes them. Ending the pilot needs a new migration.
 
-Not covered: a comment's text can itself name someone. The limit is per import, so several imports can add up to more than 100. Video IDs and links stay after 28 days.
+Not covered: a comment's text can itself name someone. The limit is per import, so several imports can add up to more than 100. Videos typed in by a member keep their ID.
+
+**Press Test Connection at least every 28 days.** Otherwise the channel must be connected again. The first deadline is 28 days after the channel was connected.
+
+An imported video that expires also loses its type and on/off setting. A later sync adds it again as active.
 
 ## Before release (owner)
 
 - [ ] Approve the wording in `src/pages/Privacy.tsx`, set `CONTACT`, then set `DRAFT` to `false`.
-- [ ] Decide the open policy questions (consent for stored comments, individual commenters as leads, video IDs kept after 30 days, YouTube's amendment for sentiment and categories).
+- [ ] Decide the open policy questions (consent for stored comments, individual commenters as leads, YouTube's amendment for sentiment and categories).
 - [ ] Choose the exact video or videos and note their publish dates.
 
 ## Order: this matters

@@ -125,6 +125,7 @@ const ConnectionCards: React.FC = () => {
         )}
         {showForm && (
           <form onSubmit={connect} className="space-y-2 pt-3 border-t border-slate-100 text-xs">
+            {!channelId && yt?.status_detail && <p className="text-slate-600">{yt.status_detail}</p>}
             <label htmlFor="yt-channel" className="block font-medium text-slate-700">Channel ID or @handle</label>
             <div className="flex flex-wrap gap-2">
               <input
