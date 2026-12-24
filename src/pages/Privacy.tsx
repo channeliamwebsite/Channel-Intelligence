@@ -6,9 +6,9 @@ import { Link } from 'react-router-dom';
  * Set LEGAL_NAME and CONTACT once confirmed. Set DRAFT to false only after legal review.
  */
 const DRAFT = true;
-/** Registered name of the organisation responsible for the data. null = not confirmed. */
-const LEGAL_NAME: string | null = null;
-/** Shown as the address for privacy requests. null = none yet. */
+/** Provisional: named by the owner and found in public company listings. To be confirmed in the legal review. */
+const LEGAL_NAME: string | null = 'Likes and Shares Private Limited';
+/** Shown as the address for privacy requests. Set only once the mailbox exists and is read. */
 const CONTACT: string | null = null;
 
 const LINK = 'text-blue-600 hover:underline';
@@ -40,7 +40,8 @@ export const Privacy: React.FC = () => (
       </Section>
       <Section title="What this app does">
         <p>Channeliam Audience Intelligence helps our team understand the audience of our YouTube channel. It uses YouTube API Services to retrieve public information about the channel, its videos and the comments on them. It only reads this information. It cannot post, change or delete anything on YouTube.</p>
-        <p>By using this app you agree to be bound by the <Ext href="https://www.youtube.com/t/terms">YouTube Terms of Service</Ext>. Google explains how it handles data in the <Ext href="http://www.google.com/policies/privacy">Google Privacy Policy</Ext>.</p>
+        <p>By using this app you agree to be bound by the <Ext href="https://www.youtube.com/t/terms">YouTube Terms of Service</Ext>. Google explains how it handles data in the <Ext href="https://policies.google.com/privacy">Google Privacy Policy</Ext>.</p>
+        <p>We use YouTube data under the <Ext href="https://developers.google.com/youtube/terms/api-services-terms-of-service">YouTube API Services Terms of Service</Ext> and the <Ext href="https://developers.google.com/youtube/terms/developer-policies">YouTube API Services Developer Policies</Ext>.</p>
       </Section>
       <Section title="What we store">
         <ul className="list-disc pl-5 space-y-1">
@@ -65,8 +66,8 @@ export const Privacy: React.FC = () => (
         <p>Only authorised members of our workspace can see the stored data. They must be invited and sign in. Members with permission can export comments to a file for their work.</p>
         <p>We use two service providers to run the app:</p>
         <ul className="list-disc pl-5 space-y-1">
-          <li><strong>Supabase</strong> hosts the database, the sign-in system and the service that contacts YouTube. The data described above is stored there, in a data centre in Mumbai, India.</li>
-          <li><strong>Vercel</strong> hosts the website and delivers its pages to your browser. We do not store YouTube comments there.</li>
+          <li><strong>Supabase</strong> (<Ext href="https://supabase.com/privacy">privacy policy</Ext>) hosts the database, the sign-in system and the service that contacts YouTube. The data described above is stored there, in a data centre in Mumbai, India.</li>
+          <li><strong>Vercel</strong> (<Ext href="https://vercel.com/legal/privacy-policy">privacy policy</Ext>) hosts the website and delivers its pages to your browser. We do not store YouTube comments there.</li>
         </ul>
         <p>Both process data for us so that the app can run. They keep technical logs, which can include your IP address, for a limited time. They may process some data outside India. Your browser also loads fonts from Google and video pictures from YouTube, so Google receives your IP address too.</p>
         <p>The app keeps your sign-in session and chosen workspace in your browser. It sets no advertising or analytics cookies.</p>
@@ -76,8 +77,10 @@ export const Privacy: React.FC = () => (
           <li><strong>YouTube data:</strong> YouTube&apos;s rules require us to refresh or delete the data we retrieve within set deadlines, normally 30 days. The app is built to check every day and to remove comments, video details and channel details that have not been refreshed for 28 days.</li>
           <li><strong>YouTube IDs and links:</strong> these follow the same rule. When none of a video&apos;s comments are left, the video is removed completely. If our channel has not been confirmed with YouTube for 28 days, its ID is removed too. A video that a member typed in by hand stays, without the details from YouTube.</li>
           <li><strong>Deletion records:</strong> when we erase a commenter, we keep a one-way code made from their YouTube account, and the date. This stops the app from importing that person&apos;s comments again. The record holds no name, channel ID or comment text. We keep this code for as long as we use this workspace, because without it the comments could come back.</li>
-          <li><strong>Change records:</strong> the record of changes made in the app is kept for at least 24 months. It is not removed automatically at present. It also notes when a commenter was erased, without naming them.</li>
-          <li><strong>Exported files and backups:</strong> deleting data in the app does not delete it from files a member has already exported or from backups. Those copies have to be deleted separately.</li>
+          <li><strong>Change records:</strong> the record of changes made in the app is kept for 24 months. It also notes when a commenter was erased, without naming them. The app is built to remove older entries every day.</li>
+          <li><strong>Import records and notifications:</strong> records of finished imports and notifications to members are kept for 90 days. Error messages about YouTube videos are cleared after 28 days.</li>
+          <li><strong>Exported files:</strong> members must delete exported files within 2 days, and the file name shows the date. The app cannot delete or check files on a member&apos;s device, so deleting data here does not delete copies that were already downloaded.</li>
+          <li><strong>Backups:</strong> deleted data can remain in backups until those are deleted. We keep a separate list of deletion codes, so that people we have erased can be removed again if a backup is ever restored.</li>
         </ul>
       </Section>
       <Section title="Your rights">
