@@ -15,7 +15,7 @@ const MAX_PER_RUN = 500;
 
 const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
-const Metric: React.FC<{ label: string; value: number; note: string; alert?: boolean }> = ({ label, value, note, alert }) => (
+export const Metric: React.FC<{ label: string; value: number; note: string; alert?: boolean }> = ({ label, value, note, alert }) => (
   <div>
     <div className="text-xs font-medium text-slate-500">{label}</div>
     <div className={`text-xl font-semibold tabular-nums mt-0.5 ${alert && value > 0 ? 'text-red-700' : 'text-slate-900'}`}>{value.toLocaleString()}</div>
@@ -24,10 +24,11 @@ const Metric: React.FC<{ label: string; value: number; note: string; alert?: boo
 );
 
 /** What the job is doing or how it ended, with Cancel / Resume. */
-const JobStatus: React.FC<{ job: JobRow; canCancel: boolean; canResume: boolean; pending: boolean; onCancel: () => void; onResume: () => void }> = ({
+export const JobStatus: React.FC<{ job: JobRow; canCancel: boolean; canResume: boolean; pending: boolean; onCancel: () => void; onResume: () => void }> = ({
   job, canCancel, canResume, pending, onCancel, onResume,
 }) => {
-  const sync = job.kind === 'youtube_sync';
+  const sync = job.kind !== 'comment_classification';
+  const item = job.kind === 'youtube_sync' ? 'video' : 'post';
   const stalled = isStalled(job);
   const active = isActive(job) && !stalled;
   const done = sync ? job.videos_processed : job.items_fetched;
@@ -35,14 +36,14 @@ const JobStatus: React.FC<{ job: JobRow; canCancel: boolean; canResume: boolean;
   const listing = sync && total === null;
   const text = stalled ? 'The job stopped unexpectedly. Resume to continue where it left off.'
     : job.status === 'queued' && done === 0 && job.videos_found === 0 ? 'Starting…'
-    : active && listing ? `Finding videos: ${job.videos_found.toLocaleString()} so far`
-    : active && sync ? `Reading comments: video ${Math.min(done + 1, total ?? 0).toLocaleString()} of ${(total ?? 0).toLocaleString()} · ${job.items_inserted.toLocaleString()} new comments`
+    : active && listing ? `Finding ${item}s: ${job.videos_found.toLocaleString()} so far`
+    : active && sync ? `Reading comments: ${item} ${Math.min(done + 1, total ?? 0).toLocaleString()} of ${(total ?? 0).toLocaleString()} · ${job.items_inserted.toLocaleString()} new comments`
     : active ? `Classifying: ${done.toLocaleString()} of ${(total ?? 0).toLocaleString()} comments`
     : job.status === 'failed' ? job.error ?? 'The job failed.'
-    : job.outcome_code === 'comment_limit' ? `Finished at the comment limit: ${count(job.videos_found, 'video')} checked, ${count(job.items_inserted, 'new comment')}`
-    : sync ? `Finished: ${count(job.videos_found, 'video')} checked, ${count(job.items_inserted, 'new comment')}`
+    : job.outcome_code === 'comment_limit' ? `Finished at the comment limit: ${count(job.videos_found, item)} checked, ${count(job.items_inserted, 'new comment')}`
+    : sync ? `Finished: ${count(job.videos_found, item)} checked, ${count(job.items_inserted, 'new comment')}`
     : `Finished: ${count(job.items_inserted, 'comment')} classified`;
-  const failedNote = !active && job.items_failed > 0 ? ` · ${count(job.items_failed, sync ? 'video' : 'comment')} failed` : '';
+  const failedNote = !active && job.items_failed > 0 ? ` · ${count(job.items_failed, sync ? item : 'comment')} failed` : '';
 
   return (
     <div className="space-y-2" role="status">

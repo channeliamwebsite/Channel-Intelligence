@@ -13,7 +13,7 @@ import { AppError, toAppError } from './errors';
 import { queryClient } from './queryClient';
 
 export interface IntegrationState {
-  provider: 'youtube' | 'gemini';
+  provider: 'youtube' | 'gemini' | 'facebook' | 'instagram';
   status: IntegrationStatus;
   status_detail: string | null;
   account_label: string | null;
@@ -28,7 +28,7 @@ export interface IntegrationState {
 }
 export interface JobRow {
   id: string;
-  kind: 'youtube_sync' | 'comment_classification';
+  kind: 'youtube_sync' | 'comment_classification' | 'facebook_sync' | 'instagram_sync';
   status: 'queued' | 'running' | 'succeeded' | 'failed';
   outcome_code: string | null;
   error: string | null;
@@ -57,12 +57,15 @@ export interface Overview {
 
 const JOB_COLUMNS = 'id,kind,status,outcome_code,error,created_at,updated_at,finished_at,lease_expires_at,items_total,items_fetched,items_inserted,items_failed,videos_found,videos_processed,cursor';
 
+/** The newest jobs of one kind. Row Level Security limits them to the member's workspace. */
+export const fetchJobs = async (kind: JobRow['kind'], limit: number) =>
+  check(await getSupabase().from('ingestion_runs').select(JOB_COLUMNS).eq('workspace_id', ws()).eq('kind', kind)
+    .order('created_at', { ascending: false }).limit(limit)) as JobRow[];
+
 async function fetchOverview(): Promise<Overview> {
   const db = getSupabase();
   const id = ws();
-  const latest = async (kind: JobRow['kind']) =>
-    (check(await db.from('ingestion_runs').select(JOB_COLUMNS).eq('workspace_id', id).eq('kind', kind)
-      .order('created_at', { ascending: false }).limit(1)) as JobRow[])[0] ?? null;
+  const latest = async (kind: JobRow['kind']) => (await fetchJobs(kind, 1))[0] ?? null;
   const [integrations, sync, classification, totals] = await Promise.all([
     db.from('integrations').select('provider,status,status_detail,account_label,config,pilot_mode,last_synced_at,last_tested_at,last_error,quota_day,quota_units_used')
       .eq('workspace_id', id).in('provider', ['youtube', 'gemini']).then((r) => check(r) as unknown as IntegrationState[]),
@@ -83,7 +86,7 @@ export function isStalled(job: JobRow | null): boolean {
   return Date.now() - since.getTime() > (job.status === 'running' ? 15_000 : 120_000);
 }
 
-const IMPORTED: Domain[] = ['sources', 'comments', 'identities', 'analyses', 'integrations'];
+export const IMPORTED: Domain[] = ['sources', 'comments', 'identities', 'analyses', 'integrations'];
 
 /** Connection, job progress and totals. Polls every 3 seconds only while a job is active. */
 export function useYouTubeOverview(workspaceId: string) {
@@ -105,7 +108,7 @@ export function useYouTubeOverview(workspaceId: string) {
 const reload = () => queryClient.invalidateQueries({ queryKey: ['ws', ws(), 'youtube-overview'] });
 
 /** Calls an Edge Function and turns its error answer into a readable message. */
-async function invoke<T>(name: 'youtube-sync' | 'classify-comments', body: Record<string, unknown>): Promise<T> {
+export async function invoke<T>(name: string, body: Record<string, unknown>): Promise<T> {
   const { data, error } = await getSupabase().functions.invoke(name, { body: { workspace_id: ws(), ...body } });
   if (!error) return data as T;
   const response = (error as { context?: unknown }).context;

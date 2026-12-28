@@ -51,7 +51,7 @@ insert into public.notifications (workspace_id, recipient_id, category, title, d
   from (values (tests.w(1), '00000000-0000-0000-0000-00000000000a'::uuid), (tests.w(2), '00000000-0000-0000-0000-00000000000f')) v(w, u);
 select tests.ok(private.purge_old_records() #>> array[tests.w(1)::text, 'notifications'] = '2' and (select count(*) = 1 from public.notifications where workspace_id = tests.w(2)), 'the period of each workspace counts');
 select tests.throws($$update public.workspace_retention_policies set retention_days = 100 where category = 'audit_log'$$, '23514', 'the change log cannot be set below 24 months');
-select tests.ok((select count(*) = 2 and count(*) filter (where jobname = 'nightly-cleanup' and command = 'select private.nightly_cleanup()' and schedule = '45 20 * * *') = 1 from cron.job), 'one more job, once a day');
+select tests.ok((select count(*) filter (where jobname in ('nightly-cleanup', 'youtube-data-expiry')) = 2 and count(*) filter (where jobname = 'nightly-cleanup' and command = 'select private.nightly_cleanup()' and schedule = '45 20 * * *') = 1 from cron.job), 'one more job, once a day');
 
 -- ============================================================ 2. export log
 select tests.as_user('00000000-0000-0000-0000-00000000000e');

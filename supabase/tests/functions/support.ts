@@ -1,6 +1,6 @@
 /**
- * Test support: fake YouTube and Gemini HTTP servers, and a database adapter that calls
- * the real SQL functions through psql. Nothing here contacts Google or Supabase.
+ * Test support: fake YouTube, Meta and Gemini HTTP servers, and a database adapter that calls
+ * the real SQL functions through psql. Nothing here contacts Google, Meta or Supabase.
  *
  * Needs a migrated throwaway database (run-db-tests.sh 15 --shim leaves one behind):
  *   TEST_DB_URL  its name must start with channeliam_test
@@ -138,5 +138,63 @@ export function fakeYouTube(videos: FakeVideo[], o: { pageSize?: number; inline?
       }
     }
     return { status: 404, body: {} };
+  });
+}
+
+// ------------------------------------------------------------------ Meta
+export const META_APP = { id: '4242', secret: 'app-secret', redirectUrl: 'https://app.example/integrations', webhooks: false };
+interface MetaCommentItem { id: string; from?: string | null; text?: string; replies?: MetaCommentItem[] }
+export interface MetaPost { id: string; date: string; comments?: MetaCommentItem[]; from?: string; gone?: boolean }
+export const metaError = (status: number, code: number, subcode?: number) => ({ status, body: { error: { message: 'secret-detail user 12345', type: 'OAuthException', code, error_subcode: subcode } } });
+const AT = '2026-03-05T10:00:00+0000';
+
+/** A small Meta: documented paths and answer shapes, small pages, tokens checked on every request. */
+export function fakeMeta(o: { page: string; ig: string; posts: MetaPost[]; scopes: string[]; tasks?: string[]; app?: string; until?: number; linked?: string | null; size?: number;
+  fail?: (path: string, q: URLSearchParams) => { status?: number; body: unknown } | null; valid?: () => boolean }) {
+  const size = o.size ?? 2;
+  const list = (items: unknown[], q: URLSearchParams) => {
+    const start = Number(q.get('after')?.slice(1) ?? 0);
+    const more = start + size < items.length;
+    return { data: items.slice(start, start + size), paging: { cursors: { before: 'b', after: `c${start + size}` }, ...(more ? { next: 'https://graph.facebook.com/x?access_token=PAGE-TOKEN&after=ignored' } : {}) } };
+  };
+  const ig = (c: MetaCommentItem) => ({ id: c.id, text: c.text ?? c.id, timestamp: AT, like_count: 1, ...(c.from === null ? {} : { from: { id: c.from ?? `9${c.id}`, username: 'realname' } }) });
+  const flat = (cs: MetaCommentItem[], parent?: string): any[] => cs.flatMap((c) => [
+    { id: c.id, message: c.text ?? c.id, created_time: AT, like_count: 1, comment_count: c.replies?.length ?? 0, ...(c.from === null ? {} : { from: { id: c.from ?? `9${c.id}`, name: 'Real Name' } }), ...(parent ? { parent: { id: parent } } : {}) },
+    ...flat(c.replies ?? [], c.id)]);
+  return serve((path, q, _body, headers) => {
+    const failed = o.fail?.(path, q);
+    if (failed) return failed;
+    if (path === '/oauth/access_token') {
+      if (q.get('client_secret') !== META_APP.secret) return metaError(400, 101);
+      if (q.get('grant_type')) return q.get('fb_exchange_token') === 'SHORT' ? { body: { access_token: 'LONG', expires_in: 5183944 } } : metaError(400, 100);
+      return q.get('code') === 'good-code' && q.get('redirect_uri') === META_APP.redirectUrl ? { body: { access_token: 'SHORT' } } : metaError(400, 100);
+    }
+    const token = headers.authorization?.replace('Bearer ', '');
+    if (path === '/debug_token') {
+      return token === `${META_APP.id}|${META_APP.secret}` && q.get('input_token') === 'LONG'
+        ? { body: { data: { app_id: o.app ?? META_APP.id, user_id: '777001', is_valid: true, scopes: o.scopes, data_access_expires_at: o.until ?? 1900000000 } } } : metaError(400, 190);
+    }
+    if (token !== 'LONG' && token !== 'PAGE-TOKEN' || (o.valid && !o.valid())) return metaError(400, 190, 463);
+    const linked = o.linked === undefined ? { instagram_business_account: { id: o.ig, username: 'brand_ig' } } : o.linked ? { instagram_business_account: { id: o.linked, username: 'x' } } : {};
+    if (!q.get('fields')?.includes('instagram_business_account')) delete (linked as any).instagram_business_account;
+    if (path === '/me/accounts') return { body: { data: [
+      { id: o.page, name: 'Brand Page', access_token: 'PAGE-TOKEN', tasks: o.tasks ?? ['MODERATE'], ...linked },
+      { id: '1', name: 'Only ads', access_token: 'OTHER', tasks: ['ADVERTISE'] }] } };
+    if (token !== 'PAGE-TOKEN') return metaError(403, 200);
+    if (path === `/${o.page}`) return { body: { id: o.page, name: 'Brand Page', ...linked } };
+    if (path === `/${o.ig}`) return { body: { id: o.ig } };
+    if (path.endsWith('/subscribed_apps')) return { body: { success: true } };
+    if (path === `/${o.page}/feed`) return { body: list(o.posts.map((p) => ({ id: p.id, message: `Post ${p.id}`, created_time: `${p.date}T10:00:00+0000`, permalink_url: `https://www.facebook.com/${p.id}`,
+      is_published: true, is_hidden: false, from: { id: p.from ?? o.page }, reactions: { summary: { total_count: 3 } }, comments: { summary: { total_count: flat(p.comments ?? []).length } } })), q) };
+    if (path === `/${o.ig}/media`) return { body: list(o.posts.map((p) => ({ id: p.id, caption: `Post ${p.id}`, media_product_type: 'REELS', permalink: `https://www.instagram.com/reel/${p.id}/`, timestamp: `${p.date}T10:00:00+0000`, comments_count: 5 })), q) };
+    const [, item, edge] = path.split('/');
+    const post = o.posts.find((p) => p.id === item);
+    if (post?.gone) return metaError(400, 100, 33);
+    if (post && !edge) return { body: { id: item } };
+    if (post && edge === 'comments') return q.get('filter') === 'stream' ? { body: list(flat(post.comments ?? []), q) }
+      : { body: list((post.comments ?? []).map((c) => ({ ...ig(c), ...(c.replies ? { replies: list(c.replies.map(ig), new URLSearchParams()) } : {}) })), q) };
+    const parent = o.posts.flatMap((p) => p.comments ?? []).find((c) => c.id === item);
+    if (parent && edge === 'replies') return { body: list((parent.replies ?? []).map(ig), q) };
+    return metaError(400, 100, 33);
   });
 }

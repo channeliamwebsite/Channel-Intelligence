@@ -608,7 +608,7 @@ export const Comments: React.FC = () => {
                           </div>
                           <div className="mt-1 text-[11px] text-slate-400">
                             {comment.processingStatus === 'Pending Classification'
-                              ? 'Awaiting AI classification'
+                              ? (comment.platform === 'YouTube' || !isLive ? 'Awaiting AI classification' : 'Not classified')
                               : `${comment.industryClassification} · Editorial ${comment.signals.editorialRelevance ?? 0}%`}
                           </div>
                         </td>
