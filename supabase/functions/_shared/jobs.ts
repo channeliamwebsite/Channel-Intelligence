@@ -15,7 +15,7 @@ export interface Run {
   id: string;
   lease: string;
   workspace_id: string;
-  kind: 'youtube_sync' | 'comment_classification';
+  kind: 'youtube_sync' | 'comment_classification' | 'facebook_sync' | 'instagram_sync';
   params: Record<string, any>;
   cursor: Record<string, any> | null;
   config: Record<string, any>;

@@ -488,9 +488,15 @@
 
   // The functions verify the caller themselves (signed-in user, or our own secret key).
   // The gateway check only understands legacy keys, so it is off.
+  // meta-webhook is called by Meta, which has no account here: it accepts only Meta's signature.
   "functions": {
     "youtube-sync": { "verify_jwt": false },
-    "classify-comments": { "verify_jwt": false }
+    "classify-comments": { "verify_jwt": false },
+    "facebook-oauth": { "verify_jwt": false },
+    "facebook-sync": { "verify_jwt": false },
+    "instagram-oauth": { "verify_jwt": false },
+    "instagram-sync": { "verify_jwt": false },
+    "meta-webhook": { "verify_jwt": false }
   },
 
   "analytics": {

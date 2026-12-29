@@ -17,8 +17,9 @@ import { formatDateTime } from '../utils/formatters';
 
 // Loaded only in live mode, so demo builds never fetch it.
 const ConnectionCards = lazy(() => import('../components/youtube/ConnectionCards'));
-/** Shown by ConnectionCards in live mode, with their real controls. */
-const LIVE_CARDS = ['int-youtube', 'int-gemini'];
+const MetaCards = lazy(() => import('../components/meta/MetaCards'));
+/** Shown by the two components above in live mode, with their real controls. */
+const LIVE_CARDS = ['int-youtube', 'int-gemini', 'int-facebook', 'int-instagram'];
 
 const SUPPORTED_STATES: { status: IntegrationStatus; meaning: string }[] = [
   {
@@ -78,7 +79,7 @@ export const Integrations: React.FC = () => {
         <h1 className="text-xl font-semibold text-slate-900 tracking-tight">Integrations</h1>
         <p className="text-sm text-slate-500 mt-0.5">
           {isLive
-            ? 'Connect Channeliam’s YouTube channel and check the services behind this workspace.'
+            ? 'Connect Channeliam’s YouTube channel, Facebook Page and Instagram account, and check the services behind this workspace.'
             : 'Phase 2 backend connector readiness for YouTube Data API, Meta Graph APIs, Supabase PostgreSQL, and server-side AI intelligence models.'}
         </p>
       </div>
@@ -94,7 +95,7 @@ export const Integrations: React.FC = () => {
           </p>
           <p>
             {isLive
-              ? 'YouTube and Gemini run only in secure backend functions. Their API keys are server secrets: they are never entered, shown or stored in the browser. Instagram, Facebook and Meta Ads are not available yet.'
+              ? 'All connections run in secure backend functions. API keys and access tokens stay on the server: they are never shown or stored in the browser. Meta Ads is not available.'
               : 'This phase delivers the complete Channeliam Audience Intelligence frontend using clearly labeled demonstration data. No external APIs are queried from the browser, no API keys are requested or stored in frontend code, and no integrations are falsely marked as Connected.'}
           </p>
         </div>
@@ -105,6 +106,7 @@ export const Integrations: React.FC = () => {
         {isLive && (
           <Suspense fallback={null}>
             <ConnectionCards />
+            <MetaCards />
           </Suspense>
         )}
         {integrations.map((item) => (

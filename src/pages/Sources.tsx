@@ -24,6 +24,7 @@ import { usePermissions } from '../auth/usePermissions';
 
 // Loaded only in live mode, so demo builds never fetch it.
 const SyncPanel = lazy(() => import('../components/youtube/SyncPanel'));
+const MetaImportPanels = lazy(() => import('../components/meta/MetaImportPanels'));
 
 const PAGE_SIZE = 25;
 
@@ -33,7 +34,7 @@ const INGESTION_LABEL: Record<NonNullable<ContentSource['imported']>['ingestionS
   complete: { text: 'Comments up to date', tone: 'text-slate-500' },
   limited: { text: 'Stopped at the comment limit', tone: 'text-slate-500' },
   comments_disabled: { text: 'Comments are off', tone: 'text-slate-500' },
-  unavailable: { text: 'Video unavailable', tone: 'text-amber-700' },
+  unavailable: { text: 'No longer available', tone: 'text-amber-700' },
   failed: { text: 'Import failed', tone: 'text-red-700' },
 };
 
@@ -41,7 +42,7 @@ const PLATFORMS: Platform[] = ['YouTube', 'Instagram', 'Facebook', 'Meta Ads'];
 
 const SOURCE_TYPES_BY_PLATFORM: Record<Platform, ContentSourceType[]> = {
   YouTube: ['YouTube Editorial', 'YouTube Interview', 'YouTube Business Story', ...(isLive ? (['YouTube Video'] as const) : [])],
-  Instagram: ['Instagram Reel'],
+  Instagram: ['Instagram Reel', ...(isLive ? (['Instagram Post'] as const) : [])],
   Facebook: ['Facebook Post'],
   'Meta Ads': ['Meta Campaign'],
 };
@@ -52,6 +53,7 @@ const ALL_SOURCE_TYPES: ContentSourceType[] = [
   'YouTube Business Story',
   ...(isLive ? (['YouTube Video'] as const) : []),
   'Instagram Reel',
+  ...(isLive ? (['Instagram Post'] as const) : []),
   'Facebook Post',
   'Meta Campaign',
 ];
@@ -309,8 +311,8 @@ export const Sources: React.FC = () => {
           {isLive ? (
             <>
               <strong className="font-semibold text-slate-900">Live workspace:</strong> Sources are
-              saved to the workspace database. YouTube videos and comments are imported when you
-              start a sync. Instagram, Facebook and Meta Ads are not connected yet.
+              saved to the workspace database. Posts, videos and comments are imported only when
+              someone starts an import. Meta Ads is not available.
             </>
           ) : (
             <>
@@ -326,6 +328,7 @@ export const Sources: React.FC = () => {
       {isLive && (
         <Suspense fallback={null}>
           <SyncPanel />
+          <MetaImportPanels />
         </Suspense>
       )}
 
@@ -487,7 +490,7 @@ export const Sources: React.FC = () => {
                       {src.imported && (
                         <div className="text-[11px] font-normal text-slate-500">
                           {[
-                            src.imported.commentCount !== null && `${src.imported.commentCount.toLocaleString()} on YouTube`,
+                            src.imported.commentCount !== null && `${src.imported.commentCount.toLocaleString()} on ${src.platform}`,
                             src.imported.viewCount !== null && `${src.imported.viewCount.toLocaleString()} views`,
                             src.imported.likeCount !== null && `${src.imported.likeCount.toLocaleString()} likes`,
                           ].filter(Boolean).map((t) => <div key={String(t)}>{t}</div>)}

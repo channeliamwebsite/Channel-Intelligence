@@ -1,50 +1,12 @@
 import React, { useState } from 'react';
-import { AlertTriangle, Clock, Cpu, Globe, Loader2 } from 'lucide-react';
+import { Clock, Cpu, Globe, Loader2 } from 'lucide-react';
 import { usePermissions } from '../../auth/usePermissions';
-import { useYouTubeOverview, youtubeApi, type IntegrationState } from '../../backend/youtube';
+import { useYouTubeOverview, youtubeApi } from '../../backend/youtube';
 import { toAppError } from '../../backend/errors';
 import { useActionRunner } from '../../services/actions';
 import { useLive } from '../../services/liveContext';
-import { formatDateTime } from '../../utils/formatters';
-import { IntegrationStatusLabel } from '../common/StatusText';
 import { useToast } from '../common/ToastProvider';
-
-const PRIMARY = 'px-3.5 py-2 rounded-md bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-xs font-medium text-white transition-colors whitespace-nowrap';
-const SECONDARY = 'px-3.5 py-2 rounded-md border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 text-xs font-medium text-slate-700 transition-colors whitespace-nowrap';
-
-const Card: React.FC<{
-  icon: React.ReactNode; name: string; category: string; state: IntegrationState | null; description: string; children: React.ReactNode;
-}> = ({ icon, name, category, state, description, children }) => (
-  <section className="bg-white border border-slate-200 rounded-lg p-5 flex flex-col gap-4">
-    <div className="flex items-start justify-between gap-3">
-      <div className="flex items-center gap-2.5">
-        <div className="h-8 w-8 rounded-md border border-slate-200 bg-slate-50 flex items-center justify-center shrink-0">{icon}</div>
-        <div>
-          <h2 className="text-sm font-semibold text-slate-900">{name}</h2>
-          <div className="text-[11px] text-slate-500">{category}</div>
-        </div>
-      </div>
-      <IntegrationStatusLabel status={state?.status ?? 'Not Configured'} />
-    </div>
-    <p className="text-xs text-slate-600 leading-relaxed">{description}</p>
-    {state?.last_error && (
-      <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800" role="status">
-        <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
-        {state.last_error}
-      </div>
-    )}
-    {children}
-  </section>
-);
-
-const Fact: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
-  <div className="flex items-baseline justify-between gap-3 text-xs">
-    <dt className="text-slate-500 shrink-0">{label}</dt>
-    <dd className="text-slate-800 font-medium text-right break-all">{children}</dd>
-  </div>
-);
-
-const when = (value: string | null | undefined, never = 'Never') => (value ? formatDateTime(value) : never);
+import { Card, Fact, PRIMARY, SECONDARY, SyncHistory, when } from '../integrations/parts';
 
 /** YouTube and Gemini connections (live mode). API keys are server secrets and are never entered here. */
 const ConnectionCards: React.FC = () => {
@@ -93,6 +55,11 @@ const ConnectionCards: React.FC = () => {
     if (!guard('manageSettings') || !channelId) return;
     const res = await run('Connection test failed', () => youtubeApi.test(channelId));
     if (res) notify('Connection works', `YouTube answered for ${res.channel.title}.`, 'success');
+  };
+  const reconnect = async () => {
+    if (!guard('manageSettings') || !channelId) return;
+    const res = await run('Not reconnected', () => youtubeApi.connect(channelId));
+    if (res) notify('YouTube reconnected', `${res.channel.title} is ready to import.`, 'success');
   };
   const disconnect = async () => {
     if (!guard('manageSettings')) return;
@@ -151,11 +118,13 @@ const ConnectionCards: React.FC = () => {
           ) : (
             <div className="flex flex-wrap gap-2">
               <button type="button" disabled={pending} onClick={test} className={SECONDARY}>Test Connection</button>
+              {yt.status !== 'Connected' && <button type="button" disabled={pending} onClick={reconnect} className={PRIMARY}>Reconnect</button>}
               <button type="button" disabled={pending} onClick={() => setEditing(true)} className={SECONDARY}>Change Channel</button>
               <button type="button" disabled={pending} onClick={() => setConfirming(true)} className={SECONDARY}>Disconnect</button>
             </div>
           )
         )}
+        <SyncHistory kind="youtube_sync" />
       </Card>
 
       <Card
@@ -170,8 +139,9 @@ const ConnectionCards: React.FC = () => {
         {admin && (
           <div><button type="button" disabled={pending} onClick={testGemini} className={SECONDARY}>Test Connection</button></div>
         )}
+        <SyncHistory kind="comment_classification" />
         <p className="text-[11px] text-slate-500 inline-flex items-center gap-1">
-          <Clock className="h-3 w-3" /> Runs only when someone starts it. The key is a server secret named GEMINI_API_KEY.
+          <Clock className="h-3 w-3 shrink-0" /> Runs only when someone starts it. To connect or disconnect it, add or remove the server secret GEMINI_API_KEY.
         </p>
       </Card>
     </>

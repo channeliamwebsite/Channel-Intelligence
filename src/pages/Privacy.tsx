@@ -1,5 +1,5 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 
 /**
  * NOT APPROVED FOR PUBLICATION.
@@ -24,11 +24,25 @@ const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title
   </section>
 );
 
+/** Where Meta sends a person who asked it to have their data deleted. The code comes from meta-webhook, after the deletion. */
+const DeletionNotice: React.FC = () => {
+  const code = new URLSearchParams(useLocation().search).get('deletion') ?? '';
+  if (!/^[0-9a-f]{32}$/.test(code)) return null;
+  return (
+    <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 space-y-1" role="status">
+      <p className="font-semibold text-slate-900">Deletion request from Facebook or Instagram</p>
+      <p>Code: <span className="font-mono break-all">{code}</span></p>
+      <p>We issue a code after deleting any active connection made with the Facebook account, its access token and the data imported through it. Deleted data can remain in backups until those are deleted.</p>
+    </div>
+  );
+};
+
 const NotReady: React.FC = () => (
   <div className="min-h-screen bg-[#F8FAFC] px-4 py-10">
     <main className="max-w-2xl mx-auto bg-white border border-slate-200 rounded-lg p-6 space-y-3 text-xs text-slate-700 leading-relaxed">
       <Link to="/" className={LINK}>Back to the app</Link>
       <h1 className="text-lg font-semibold text-slate-900">Privacy Policy</h1>
+      <DeletionNotice />
       <p>Our privacy policy is being prepared and will be published here.</p>
       <p>This app uses YouTube API Services. See the <Ext href="https://www.youtube.com/t/terms">YouTube Terms of Service</Ext> and the <Ext href="https://policies.google.com/privacy">Google Privacy Policy</Ext>.</p>
     </main>
@@ -45,6 +59,7 @@ const PolicyText: React.FC = () => (
         <h1 className="text-lg font-semibold text-slate-900 mt-3">Privacy Policy</h1>
         <p className="text-slate-500">Channeliam Audience Intelligence</p>
       </div>
+      <DeletionNotice />
       {DRAFT && (
         <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900" role="note">
           DRAFT. This policy has not been approved for publication and is not in force.

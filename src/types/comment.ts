@@ -32,6 +32,7 @@ export type ContentSourceType =
   | 'YouTube Business Story'
   | 'YouTube Video'
   | 'Instagram Reel'
+  | 'Instagram Post'
   | 'Facebook Post'
   | 'Meta Campaign';
 

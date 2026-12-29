@@ -138,6 +138,9 @@ export const analyticsService = {
     if (state.contentSources.some((s) => s.sourceType === 'YouTube Video')) {
       sourceBuckets['YouTube Videos'] = { leads: new Set(), comments: 0 };
     }
+    if (state.contentSources.some((s) => s.sourceType === 'Instagram Post')) {
+      sourceBuckets['Instagram Posts'] = { leads: new Set(), comments: 0 };
+    }
     const sourceById = new Map(state.contentSources.map((s) => [s.id, s]));
     filteredComments.forEach((c) => {
       const src = sourceById.get(c.contentSourceId);
@@ -145,6 +148,7 @@ export const analyticsService = {
       let key = 'YouTube Editorial';
       if (src.sourceType === 'YouTube Interview') key = 'YouTube Interviews';
       else if (src.sourceType === 'Instagram Reel') key = 'Instagram Reels';
+      else if (src.sourceType === 'Instagram Post') key = 'Instagram Posts';
       else if (src.sourceType === 'Facebook Post') key = 'Facebook Posts';
       else if (src.sourceType === 'Meta Campaign') key = 'Meta Campaigns';
       else if (src.sourceType === 'YouTube Business Story') key = 'YouTube Editorial';

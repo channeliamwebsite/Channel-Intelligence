@@ -89,3 +89,10 @@ language sql as $$
 $$;
 create or replace function cron.unschedule(job_name text) returns boolean
 language sql as $$ delete from cron.job where jobname = $1 returning true $$;
+
+-- Supabase Vault is not part of plain PostgreSQL. Same names and calls, but this stand-in does NOT encrypt.
+create schema if not exists vault;
+create table if not exists vault.secrets (id uuid primary key default gen_random_uuid(), name text unique, description text not null default '', secret text not null);
+create or replace view vault.decrypted_secrets as select id, name, description, secret, secret as decrypted_secret from vault.secrets;
+create or replace function vault.create_secret(new_secret text, new_name text default null, new_description text default '') returns uuid
+language sql as $$ insert into vault.secrets (secret, name, description) values ($1, $2, $3) returning id $$;
